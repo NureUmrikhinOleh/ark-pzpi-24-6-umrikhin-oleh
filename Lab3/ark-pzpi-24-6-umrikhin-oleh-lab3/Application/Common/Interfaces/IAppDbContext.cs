@@ -39,5 +39,7 @@ public interface IAppDbContext
 
     DbSet<SummaryReference> SummaryReferences { get; }
 
+    DbSet<SystemSettings> SystemSettings { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

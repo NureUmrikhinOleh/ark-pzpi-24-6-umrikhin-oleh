@@ -8,6 +8,11 @@ public class DiagnosticSummary
     public int Id { get; set; }
     public int ServiceCaseId { get; set; }
     public string SummaryText { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Хто сформував текст: назва мовної моделі або <c>rule-based</c>, якщо модель була недоступна.
+    /// </summary>
+    public string GeneratedBy { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; }
     public ServiceCase ServiceCase { get; set; } = null!;
 

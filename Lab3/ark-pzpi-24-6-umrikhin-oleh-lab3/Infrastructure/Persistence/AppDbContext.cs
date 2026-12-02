@@ -13,6 +13,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 {
     private const int DefaultEnumLength = 20;
     private const int EventTypeLength = 30;
+    private const int UserTypeLength = 30;
 
     public DbSet<Company> Companies => Set<Company>();
 
@@ -44,6 +45,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
     public DbSet<SummaryReference> SummaryReferences => Set<SummaryReference>();
 
+    public DbSet<SystemSettings> SystemSettings => Set<SystemSettings>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // Застосовує всі класи IEntityTypeConfiguration з цієї збірки.
@@ -64,7 +67,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
         // Перелічення зберігаються рядками: дані читабельні, а зміна порядку значень не псує БД.
         configurationBuilder.Properties<UserRole>().HaveConversion<string>().HaveMaxLength(DefaultEnumLength);
-        configurationBuilder.Properties<UserType>().HaveConversion<string>().HaveMaxLength(DefaultEnumLength);
+        configurationBuilder.Properties<UserType>().HaveConversion<string>().HaveMaxLength(UserTypeLength);
+        configurationBuilder.Properties<UnitSystem>().HaveConversion<string>().HaveMaxLength(DefaultEnumLength);
         configurationBuilder.Properties<ConnectionStatus>().HaveConversion<string>().HaveMaxLength(DefaultEnumLength);
         configurationBuilder.Properties<DeviceEventType>().HaveConversion<string>().HaveMaxLength(EventTypeLength);
         configurationBuilder.Properties<EventSeverity>().HaveConversion<string>().HaveMaxLength(DefaultEnumLength);

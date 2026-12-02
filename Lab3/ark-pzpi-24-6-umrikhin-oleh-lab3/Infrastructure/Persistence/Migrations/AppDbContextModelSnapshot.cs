@@ -302,6 +302,13 @@ namespace HealthGear.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("GeneratedBy")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasDefaultValue("rule-based");
+
                     b.Property<int>("ServiceCaseId")
                         .HasColumnType("int");
 
@@ -577,6 +584,38 @@ namespace HealthGear.Infrastructure.Persistence.Migrations
                     b.ToTable("SummaryReference", (string)null);
                 });
 
+            modelBuilder.Entity("HealthGear.Domain.Entities.SystemSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("AutoCreateServiceCases")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("MeasurementRetentionDays")
+                        .HasColumnType("int");
+
+                    b.Property<int>("OfflineAfterMissedIntervals")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SystemSettings", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            AutoCreateServiceCases = true,
+                            MeasurementRetentionDays = 365,
+                            OfflineAfterMissedIntervals = 3,
+                            UpdatedAt = new DateTime(2026, 12, 1, 0, 0, 0, 0, DateTimeKind.Utc)
+                        });
+                });
+
             modelBuilder.Entity("HealthGear.Domain.Entities.ThresholdRule", b =>
                 {
                     b.Property<int>("Id")
@@ -656,6 +695,13 @@ namespace HealthGear.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsBlocked")
                         .HasColumnType("bit");
 
+                    b.Property<string>("Language")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)")
+                        .HasDefaultValue("uk");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasMaxLength(512)
@@ -673,8 +719,15 @@ namespace HealthGear.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Type")
                         .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("UnitSystem")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
                         .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Metric");
 
                     b.HasKey("Id");
 
@@ -684,6 +737,48 @@ namespace HealthGear.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("User", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Email = "manager@healthgear.example",
+                            FullName = "Olena Manager",
+                            IsBlocked = false,
+                            Language = "uk",
+                            PasswordHash = "PBKDF2-SHA256$100000$aGctc2VlZC1tYW5hZ2VyIQ==$MFJnD4ceLQewFxcWKc/Q1u/1jPfLO72iAg0H7zkEZkU=",
+                            Role = "Manager",
+                            TimeZone = "Europe/Kyiv",
+                            Type = "Staff",
+                            UnitSystem = "Metric"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Email = "engineer@healthgear.example",
+                            FullName = "Ivan Engineer",
+                            IsBlocked = false,
+                            Language = "uk",
+                            PasswordHash = "PBKDF2-SHA256$100000$aGctc2VlZC1lbmdpbmVlcg==$WnrDdDNoIJ3NgsW/hTzpp1f/rsP75SITITLnzMuONKs=",
+                            Role = "Engineer",
+                            TimeZone = "Europe/Kyiv",
+                            Type = "Staff",
+                            UnitSystem = "Metric"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            CompanyId = 1,
+                            Email = "client@test-company.example",
+                            FullName = "John Client",
+                            IsBlocked = false,
+                            Language = "en",
+                            PasswordHash = "PBKDF2-SHA256$100000$aGctc2VlZC1jbGllbnQhIQ==$NwZJHtH98B1ker19k7Bq+oH2ait8WjfiwEsIIH3gEKo=",
+                            Role = "Client",
+                            TimeZone = "America/New_York",
+                            Type = "CompanyRepresentative",
+                            UnitSystem = "Imperial"
+                        });
                 });
 
             modelBuilder.Entity("HealthGear.Domain.Entities.Component", b =>

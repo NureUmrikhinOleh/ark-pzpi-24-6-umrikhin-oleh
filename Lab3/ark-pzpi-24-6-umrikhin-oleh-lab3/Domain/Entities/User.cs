@@ -14,6 +14,11 @@ public class User
     public UserType Type { get; set; }
     public UserRole Role { get; set; }
     public string TimeZone { get; set; } = "UTC";
+
+    /// <summary>Мова інтерфейсу та повідомлень сервера: <c>uk</c> або <c>en</c>.</summary>
+    public string Language { get; set; } = "uk";
+
+    public UnitSystem UnitSystem { get; set; } = UnitSystem.Metric;
     public bool IsBlocked { get; set; }
     public Company? Company { get; set; }
     public ICollection<ServiceCase> AssignedServiceCases { get; } = new List<ServiceCase>();

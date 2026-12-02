@@ -79,4 +79,49 @@ internal static class SeedData
             IsEnabled = true
         }
     ];
+
+    /// <summary>
+    /// Тестові облікові записи для перевірки ролей у Swagger. Паролі зберігаються лише як хеші PBKDF2:
+    /// керівник — <c>Manager#2026</c>, інженер — <c>Engineer#2026</c>, клієнт — <c>Client#2026</c>.
+    /// </summary>
+    public static User[] Users =>
+    [
+        new()
+        {
+            Id = 1,
+            Email = "manager@healthgear.example",
+            PasswordHash = "PBKDF2-SHA256$100000$aGctc2VlZC1tYW5hZ2VyIQ==$MFJnD4ceLQewFxcWKc/Q1u/1jPfLO72iAg0H7zkEZkU=",
+            FullName = "Olena Manager",
+            Type = UserType.Staff,
+            Role = UserRole.Manager,
+            TimeZone = "Europe/Kyiv",
+            Language = "uk",
+            UnitSystem = UnitSystem.Metric
+        },
+        new()
+        {
+            Id = 2,
+            Email = "engineer@healthgear.example",
+            PasswordHash = "PBKDF2-SHA256$100000$aGctc2VlZC1lbmdpbmVlcg==$WnrDdDNoIJ3NgsW/hTzpp1f/rsP75SITITLnzMuONKs=",
+            FullName = "Ivan Engineer",
+            Type = UserType.Staff,
+            Role = UserRole.Engineer,
+            TimeZone = "Europe/Kyiv",
+            Language = "uk",
+            UnitSystem = UnitSystem.Metric
+        },
+        new()
+        {
+            Id = 3,
+            CompanyId = TestCompanyId,
+            Email = "client@test-company.example",
+            PasswordHash = "PBKDF2-SHA256$100000$aGctc2VlZC1jbGllbnQhIQ==$NwZJHtH98B1ker19k7Bq+oH2ait8WjfiwEsIIH3gEKo=",
+            FullName = "John Client",
+            Type = UserType.CompanyRepresentative,
+            Role = UserRole.Client,
+            TimeZone = "America/New_York",
+            Language = "en",
+            UnitSystem = UnitSystem.Imperial
+        }
+    ];
 }

@@ -11,6 +11,7 @@ public class DiagnosticSummaryConfiguration : IEntityTypeConfiguration<Diagnosti
         builder.ToTable("DiagnosticSummary");
 
         builder.Property(s => s.SummaryText).IsRequired();
+        builder.Property(s => s.GeneratedBy).HasMaxLength(100).IsRequired().HasDefaultValue("rule-based");
 
         builder.HasOne(s => s.ServiceCase)
             .WithMany(c => c.DiagnosticSummaries)
