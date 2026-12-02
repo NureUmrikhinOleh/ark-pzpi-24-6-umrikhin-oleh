@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="ResourceNotFound" xml:space="preserve"><value>Ресурс не знайдено</value></data>
+  <data name="DataConflict" xml:space="preserve"><value>Конфлікт даних</value></data>
+  <data name="InvalidData" xml:space="preserve"><value>Некоректні дані</value></data>
+  <data name="MalformedRequest" xml:space="preserve"><value>Некоректний формат запиту</value></data>
+  <data name="InternalError" xml:space="preserve"><value>Внутрішня помилка сервера</value></data>
+  <data name="Unauthorized" xml:space="preserve"><value>Потрібна автентифікація</value></data>
+  <data name="Forbidden" xml:space="preserve"><value>Доступ заборонено</value></data>
+  <data name="ValidationFailed" xml:space="preserve"><value>Дані запиту не пройшли перевірку.</value></data>
+  <data name="AuthenticationRequired" xml:space="preserve"><value>Потрібен дійсний токен доступу в заголовку 'Authorization: Bearer'.</value></data>
+  <data name="AccessDenied" xml:space="preserve"><value>Ваша роль не дозволяє виконати цю дію.</value></data>
+  <data name="DeviceKeyRequired" xml:space="preserve"><value>Потрібен дійсний ключ доступу пристрою в заголовку 'X-Api-Key'.</value></data>
+</root>
