@@ -1,13 +1,18 @@
 using HealthGear.Application.Common.Exceptions;
 using HealthGear.Application.Common.Interfaces;
 using HealthGear.Application.Common.Time;
+using HealthGear.Application.Monitoring;
 using HealthGear.Domain.Entities;
 using HealthGear.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace HealthGear.Application.Telemetry;
 
-public class TelemetryService(IAppDbContext context, TimeProvider timeProvider) : ITelemetryService
+public class TelemetryService(
+    IAppDbContext context,
+    IConnectivityService connectivityService,
+    IAnomalyDetectionService anomalyDetectionService,
+    TimeProvider timeProvider) : ITelemetryService
 {
     /// <summary>
     /// Допустиме випередження годинника пристрою відносно сервера.
@@ -25,7 +30,7 @@ public class TelemetryService(IAppDbContext context, TimeProvider timeProvider) 
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var errors = new List<string>();
-        var acceptedCount = 0;
+        var accepted = new List<Measurement>();
 
         // Некоректні відліки відхиляються поодинці, щоб один збійний датчик
         // не призводив до втрати всього накопиченого буфера.
@@ -47,29 +52,35 @@ public class TelemetryService(IAppDbContext context, TimeProvider timeProvider) 
                 continue;
             }
 
-            context.Measurements.Add(new Measurement
+            accepted.Add(new Measurement
             {
                 NodeId = nodeId,
                 Seq = reading.Seq,
                 MeasuredAt = measuredAt,
                 Value = reading.Value
             });
-            acceptedCount++;
         }
 
-        MarkOnline(device, now);
+        context.Measurements.AddRange(accepted);
+        await connectivityService.MarkSeenAsync(device, now, cancellationToken);
 
-        // Усі відліки пакета та оновлення стану пристрою зберігаються в одній транзакції.
+        var anomalies = accepted.Count > 0
+            ? await anomalyDetectionService.ProcessAsync(
+                device, accepted.Min(m => m.MeasuredAt), accepted.Max(m => m.MeasuredAt), cancellationToken)
+            : new AnomalyChanges();
+
+        // Відліки пакета, стан пристрою, виявлені аномалії й автоматичні сервісні випадки
+        // зберігаються в одній транзакції.
         await context.SaveChangesAsync(cancellationToken);
 
-        return new TelemetryResultDto(acceptedCount, errors.Count, errors);
+        return new TelemetryResultDto(accepted.Count, errors.Count, errors, anomalies.ToResult());
     }
 
     public async Task RegisterHeartbeatAsync(int deviceId, CancellationToken cancellationToken)
     {
         var device = await FindDeviceAsync(deviceId, cancellationToken);
 
-        MarkOnline(device, timeProvider.GetUtcNow().UtcDateTime);
+        await connectivityService.MarkSeenAsync(device, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
 
         await context.SaveChangesAsync(cancellationToken);
     }
@@ -78,11 +89,5 @@ public class TelemetryService(IAppDbContext context, TimeProvider timeProvider) 
     {
         return await context.Devices.FirstOrDefaultAsync(d => d.Id == deviceId, cancellationToken)
             ?? throw NotFoundException.For<Device>(deviceId);
-    }
-
-    private static void MarkOnline(Device device, DateTime seenAtUtc)
-    {
-        device.LastSeenAt = seenAtUtc;
-        device.ConnectionStatus = ConnectionStatus.Online;
     }
 }

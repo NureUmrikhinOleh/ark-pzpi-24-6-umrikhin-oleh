@@ -1,23 +1,22 @@
 using HealthGear.Application.Common.Exceptions;
 using HealthGear.Application.Common.Interfaces;
 using HealthGear.Application.Common.Models;
+using HealthGear.Application.Common.Security;
 using HealthGear.Application.Common.Time;
 using HealthGear.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace HealthGear.Application.Measurements;
 
-public class MeasurementService(IAppDbContext context, TimeProvider timeProvider) : IMeasurementService
+public class MeasurementService(IAppDbContext context, ICurrentUser currentUser, TimeProvider timeProvider)
+    : IMeasurementService
 {
     private static readonly TimeSpan DefaultPeriod = TimeSpan.FromDays(1);
 
     public async Task<PagedResult<MeasurementDto>> GetSeriesAsync(
         int deviceId, MeasurementQuery query, CancellationToken cancellationToken)
     {
-        if (!await context.Devices.AnyAsync(d => d.Id == deviceId, cancellationToken))
-        {
-            throw NotFoundException.For<Device>(deviceId);
-        }
+        await context.Devices.EnsureVisibleAsync(deviceId, currentUser, cancellationToken);
 
         var (fromUtc, toUtc) = ResolvePeriod(query);
 
@@ -48,7 +47,11 @@ public class MeasurementService(IAppDbContext context, TimeProvider timeProvider
             .Select(MeasurementDto.Projection)
             .ToListAsync(cancellationToken);
 
-        return new PagedResult<MeasurementDto>(items, totalCount, query.Page, query.PageSize);
+        var converted = items
+            .Select(item => MeasurementDto.ForUser(item, currentUser.UnitSystem, currentUser.TimeZone))
+            .ToList();
+
+        return new PagedResult<MeasurementDto>(converted, totalCount, query.Page, query.PageSize);
     }
 
     private (DateTime FromUtc, DateTime ToUtc) ResolvePeriod(MeasurementQuery query)

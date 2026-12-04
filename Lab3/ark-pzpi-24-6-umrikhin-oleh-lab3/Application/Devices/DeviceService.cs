@@ -6,11 +6,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HealthGear.Application.Devices;
 
-public class DeviceService(IAppDbContext context) : IDeviceService
+public class DeviceService(IAppDbContext context, ICurrentUser currentUser) : IDeviceService
 {
     public async Task<IReadOnlyList<DeviceDto>> GetAllAsync(DeviceFilter filter, CancellationToken cancellationToken)
     {
-        var query = context.Devices.AsNoTracking();
+        var query = context.Devices.AsNoTracking().VisibleTo(currentUser);
 
         if (!filter.IncludeInactive)
         {
@@ -174,6 +174,7 @@ public class DeviceService(IAppDbContext context) : IDeviceService
     {
         return await context.Devices
             .AsNoTracking()
+            .VisibleTo(currentUser)
             .Where(d => d.Id == id)
             .Select(DeviceDto.Projection)
             .FirstOrDefaultAsync(cancellationToken)

@@ -1,4 +1,6 @@
 using HealthGear.Application.Metrics;
+using HealthGear.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HealthGear.Controllers;
@@ -39,6 +41,7 @@ public class MetricsController(IMetricService metricService) : ControllerBase
     /// <response code="400">Некоректні дані запиту.</response>
     /// <response code="409">Метрика з таким кодом уже існує.</response>
     [HttpPost]
+    [Authorize(Roles = AppRoles.Manager)]
     [ProducesResponseType<MetricDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]

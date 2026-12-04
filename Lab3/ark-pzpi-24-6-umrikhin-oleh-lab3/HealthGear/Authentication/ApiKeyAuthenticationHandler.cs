@@ -3,8 +3,8 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using HealthGear.Application.Common.Interfaces;
 using HealthGear.Application.Common.Security;
+using HealthGear.Localization;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -45,21 +45,16 @@ public class ApiKeyAuthenticationHandler(
     }
 
     /// <summary>
-    /// Повертає 401 у форматі ProblemDetails, як і решта помилок API.
+    /// Повертає 401 у форматі ProblemDetails мовою запиту, як і решта помилок API.
     /// </summary>
-    protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
+    protected override Task HandleChallengeAsync(AuthenticationProperties properties)
     {
-        Response.StatusCode = StatusCodes.Status401Unauthorized;
-
-        var problem = new ProblemDetails
-        {
-            Status = StatusCodes.Status401Unauthorized,
-            Title = "Unauthorized",
-            Detail = $"A valid device access key is required in the '{ApiKeyDefaults.HeaderName}' header.",
-            Instance = Request.Path
-        };
-
-        await Response.WriteAsJsonAsync(problem, Context.RequestAborted);
+        var problemWriter = Context.RequestServices.GetRequiredService<LocalizedProblemWriter>();
+        return problemWriter.WriteAsync(
+            Context,
+            StatusCodes.Status401Unauthorized,
+            ResourceKeys.Unauthorized,
+            problemWriter.Localize(Context, ResourceKeys.DeviceKeyRequired));
     }
 
     private async Task<int?> FindActiveDeviceIdAsync(string apiKey)

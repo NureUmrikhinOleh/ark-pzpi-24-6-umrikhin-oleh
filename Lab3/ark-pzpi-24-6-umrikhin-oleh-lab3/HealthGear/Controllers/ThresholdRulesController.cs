@@ -1,4 +1,6 @@
 using HealthGear.Application.ThresholdRules;
+using HealthGear.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HealthGear.Controllers;
@@ -9,6 +11,7 @@ namespace HealthGear.Controllers;
 [ApiController]
 [Route("api/threshold-rules")]
 [Produces("application/json")]
+[Authorize(Roles = AppRoles.Staff)]
 public class ThresholdRulesController(IThresholdRuleService thresholdRuleService) : ControllerBase
 {
     [HttpGet]
@@ -31,6 +34,7 @@ public class ThresholdRulesController(IThresholdRuleService thresholdRuleService
     /// <response code="400">Некоректні дані, однакові пороги або неіснуючий тип пристрою чи метрика.</response>
     /// <response code="409">Для цього типу пристрою й метрики правило вже існує.</response>
     [HttpPost]
+    [Authorize(Roles = AppRoles.Manager)]
     [ProducesResponseType<ThresholdRuleDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -42,6 +46,7 @@ public class ThresholdRulesController(IThresholdRuleService thresholdRuleService
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = AppRoles.Manager)]
     [ProducesResponseType<ThresholdRuleDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -53,6 +58,7 @@ public class ThresholdRulesController(IThresholdRuleService thresholdRuleService
     }
 
     [HttpDelete("{id:int}")]
+    [Authorize(Roles = AppRoles.Manager)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)

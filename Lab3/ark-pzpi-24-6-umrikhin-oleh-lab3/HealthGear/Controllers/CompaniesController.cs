@@ -1,4 +1,6 @@
 using HealthGear.Application.Companies;
+using HealthGear.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HealthGear.Controllers;
@@ -6,6 +8,7 @@ namespace HealthGear.Controllers;
 [ApiController]
 [Route("api/companies")]
 [Produces("application/json")]
+[Authorize(Roles = AppRoles.Manager)]
 public class CompaniesController(ICompanyService companyService) : ControllerBase
 {
     [HttpGet]

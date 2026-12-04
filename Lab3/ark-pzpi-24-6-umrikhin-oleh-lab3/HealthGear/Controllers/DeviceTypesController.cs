@@ -1,4 +1,6 @@
 using HealthGear.Application.DeviceTypes;
+using HealthGear.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HealthGear.Controllers;
@@ -39,6 +41,7 @@ public class DeviceTypesController(IDeviceTypeService deviceTypeService) : Contr
     /// <response code="400">Некоректні дані запиту.</response>
     /// <response code="409">Тип із такою назвою вже існує.</response>
     [HttpPost]
+    [Authorize(Roles = AppRoles.Manager)]
     [ProducesResponseType<DeviceTypeDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]

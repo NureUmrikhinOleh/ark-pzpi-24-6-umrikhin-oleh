@@ -1,5 +1,8 @@
+using HealthGear.Application.Analytics;
 using HealthGear.Application.Common.Models;
 using HealthGear.Application.ServiceCases;
+using HealthGear.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HealthGear.Controllers;
@@ -10,7 +13,9 @@ namespace HealthGear.Controllers;
 [ApiController]
 [Route("api/service-cases")]
 [Produces("application/json")]
-public class ServiceCasesController(IServiceCaseService serviceCaseService) : ControllerBase
+[Authorize(Roles = AppRoles.Staff)]
+public class ServiceCasesController(IServiceCaseService serviceCaseService, IAnalyticsService analyticsService)
+    : ControllerBase
 {
     /// <summary>
     /// Повертає чергу ремонтів: спершу вищий пріоритет, далі — давніші випадки.
@@ -90,6 +95,7 @@ public class ServiceCasesController(IServiceCaseService serviceCaseService) : Co
     /// <response code="404">Випадок не знайдено.</response>
     /// <response code="409">Випадок закрито.</response>
     [HttpPatch("{id:int}/assign")]
+    [Authorize(Roles = AppRoles.Manager)]
     [ProducesResponseType<ServiceCaseDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -98,5 +104,25 @@ public class ServiceCasesController(IServiceCaseService serviceCaseService) : Co
         int id, AssignEngineerRequest request, CancellationToken cancellationToken)
     {
         return Ok(await serviceCaseService.AssignEngineerAsync(id, request, cancellationToken));
+    }
+
+    /// <summary>
+    /// Порівнює показники пристрою до відкриття випадку та після ремонту:
+    /// описова статистика, зміна середнього, t-критерій Велча й висновок про покращення.
+    /// </summary>
+    /// <param name="id">Ідентифікатор сервісного випадку.</param>
+    /// <param name="windowHours">Тривалість кожного з періодів порівняння в годинах.</param>
+    /// <param name="cancellationToken">Токен скасування.</param>
+    /// <response code="200">Порівняння сформовано.</response>
+    /// <response code="404">Випадок не знайдено.</response>
+    /// <response code="409">Випадок ще не вирішено.</response>
+    [HttpGet("{id:int}/repair-comparison")]
+    [ProducesResponseType<RepairComparisonDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<RepairComparisonDto>> CompareRepair(
+        int id, [FromQuery] int windowHours = 24, CancellationToken cancellationToken = default)
+    {
+        return Ok(await analyticsService.CompareRepairAsync(id, windowHours, cancellationToken));
     }
 }

@@ -1,4 +1,6 @@
 using HealthGear.Application.Devices;
+using HealthGear.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HealthGear.Controllers;
@@ -31,6 +33,7 @@ public class DevicesController(IDeviceService deviceService) : ControllerBase
     /// Шукає пристрій за серійним номером (наприклад, зчитаним із QR-коду).
     /// </summary>
     [HttpGet("by-serial/{serialNumber}")]
+    [Authorize(Roles = AppRoles.Staff)]
     [ProducesResponseType<DeviceDetailsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<DeviceDetailsDto>> GetBySerialNumber(
@@ -46,6 +49,7 @@ public class DevicesController(IDeviceService deviceService) : ControllerBase
     /// <response code="400">Некоректні дані або неіснуюча компанія чи тип пристрою.</response>
     /// <response code="409">Серійний номер уже зареєстровано.</response>
     [HttpPost]
+    [Authorize(Roles = AppRoles.Manager)]
     [ProducesResponseType<DeviceRegisteredDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -57,6 +61,7 @@ public class DevicesController(IDeviceService deviceService) : ControllerBase
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Roles = AppRoles.Manager)]
     [ProducesResponseType<DeviceDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -70,6 +75,7 @@ public class DevicesController(IDeviceService deviceService) : ControllerBase
     /// Деактивує пристрій (логічне видалення): історія вимірювань і ремонтів зберігається.
     /// </summary>
     [HttpDelete("{id:int}")]
+    [Authorize(Roles = AppRoles.Manager)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Deactivate(int id, CancellationToken cancellationToken)
@@ -85,6 +91,7 @@ public class DevicesController(IDeviceService deviceService) : ControllerBase
     /// <response code="404">Пристрій не знайдено.</response>
     /// <response code="409">Пристрій деактивовано.</response>
     [HttpPost("{id:int}/api-key")]
+    [Authorize(Roles = AppRoles.Manager)]
     [ProducesResponseType<DeviceApiKeyDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -94,6 +101,7 @@ public class DevicesController(IDeviceService deviceService) : ControllerBase
     }
 
     [HttpGet("{id:int}/nodes")]
+    [Authorize(Roles = AppRoles.Staff)]
     [ProducesResponseType<IReadOnlyList<MeasurementNodeDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<MeasurementNodeDto>>> GetNodes(
@@ -110,6 +118,7 @@ public class DevicesController(IDeviceService deviceService) : ControllerBase
     /// <response code="404">Пристрій не знайдено.</response>
     /// <response code="409">Вузол із таким кодом на пристрої вже є.</response>
     [HttpPost("{id:int}/nodes")]
+    [Authorize(Roles = AppRoles.Manager)]
     [ProducesResponseType<MeasurementNodeDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
