@@ -1,0 +1,952 @@
+﻿Харківський національний університет радіоелектроніки
+Факультет комп’ютерних наук
+Кафедра програмної інженерії
+
+
+
+
+
+ЗВІТ
+до лабораторної роботи №3
+з дисципліни «Аналіз та рефакторинґ коду»
+на тему: «Розробка бізнес-логіки та функцій адміністрування серверної частини програмної системи»
+
+
+
+
+Виконав
+ст. гр. ПЗПІ-24-6
+Умріхін Олег Володимирович
+
+Перевірив
+асистент кафедри ПІ
+Дашенков Дмитро Сергійович
+
+
+
+
+
+
+Харків 2026
+
+1 ІСТОРІЯ ЗМІН
+     Таблиця 1.1 — Історія змін
+№ДатаВерсія звітуОпис змін та виправлень103.12.20260.1Створено першу версію звіту
+
+
+2 ЗАВДАННЯ
+     Метою роботи є розробити бізнес-логіку та функції адміністрування серверної частини програмної системи для моніторингу стану електронних пристроїв.
+     Завдання лабораторної роботи:
+– Розробити бізнес-логіку серверної частини програмної системи.
+– Розробити функції адміністрування серверної частини програмної системи.
+– Створити програмну реалізацію бізнес-логіки та функцій адміністрування серверної частини.
+– Перевірити роботу серверної частини системи.
+– Завантажити програмний код у GitHub-репозиторій (гілка main).
+
+
+3 ОПИС ВИКОНАНОЇ РОБОТИ
+     3.1 Загальна будова реалізованих функцій
+     У лабораторній роботі серверну частину, створену в лабораторній роботі №2, доповнено бізнес-логікою та функціями адміністрування. Багатошарова архітектура (Api, Application, Infrastructure, Domain) збереглася: нові сервіси розміщено в шарі Application, доступ до SQL Server і зовнішньої мовної моделі — у шарі Infrastructure, а контролери й фонові служби — у шарі Api.
+     Реалізовано такі групи функцій:
+– автентифікація користувачів за токенами JWT і розмежування доступу за ролями;
+– виявлення аномальних робочих режимів за пороговими правилами та автоматичне створення сервісних випадків;
+– контроль доступності пристроїв фоновою службою;
+– математична обробка часових рядів: описова статистика, повнота даних, порівняння режимів до і після ремонту;
+– формування підсумку діагностичного журналу великою мовною моделлю з перевіркою посилань;
+– адміністрування: керування користувачами, налаштуваннями, резервними копіями, експорт та імпорт даних;
+– локалізація та інтернаціоналізація відповідей сервера.
+     Послідовність обробки пакета телеметрії, у якій поєднано основні елементи бізнес-логіки, наведено на UML-діаграмі діяльності (рисунок А.1 додатка А). Взаємодію класів серверної частини під час цієї обробки показано на UML-діаграмі взаємодії (рисунок А.2 додатка А).
+     3.2 Автентифікація користувачів і розмежування доступу
+     Користувач входить у систему запитом POST /api/auth/login і отримує токен JWT, підписаний алгоритмом HMAC-SHA256. У токені записано ідентифікатор користувача, роль, компанію, мову, систему одиниць і часовий пояс.
+     Паролі зберігаються у вигляді хешів PBKDF2 на основі HMAC-SHA256 зі 100 000 ітерацій і випадковою сіллю. Кількість ітерацій записується разом із хешем, що дає змогу посилити алгоритм без втрати наявних паролів. Під час перевірки хеші порівнюються за сталий час (лістинг Б.8). На невірну адресу та невірний пароль сервер дає однакову відповідь, щоб не розкривати перелік зареєстрованих адрес.
+     IoT-пристрої, як і раніше, автентифікуються ключем доступу в заголовку X-Api-Key. Для решти маршрутів діє політика за замовчуванням: доступ дозволено лише автентифікованому користувачу. Права ролей наведено в таблиці 3.1.
+     
+     Таблиця 3.1 — Права ролей користувачів
+ФункціяManagerEngineerClientПерегляд пристроїв, вимірювань, подій і статистикиусі пристроїусі пристроїлише своєї компаніїРеєстр пристроїв, порогові правила, довідникикеруванняперегляд-Черга ремонтів, зміна стану випадку, підсумки журналу++-Призначення інженера на випадок+--Керування користувачами+--Адміністрування (налаштування, резервні копії, експорт)+--Власний профіль, зміна пароля, вивантаження персональних даних+++
+     Представник клієнта бачить лише пристрої своєї компанії: обмеження застосовується в запиті до БД, а чужий пристрій видається за неіснуючий з кодом 404, щоб не розкривати реєстр інших компаній.
+     
+     
+     
+     
+     3.3 Виявлення аномальних робочих режимів
+     Кожен прийнятий пакет телеметрії аналізується пороговими правилами типу пристрою (лістинг Б.2). Правило містить поріг попередження W, критичний поріг C, мінімальну тривалість порушення D і гістерезис H. Напрямок правила визначається співвідношенням порогів: якщо C ≥ W, небезпечним є зростання величини, інакше — її спадання (просідання напруги, зупинка вентилятора).
+     Режим відліку зі значенням x для правила з верхньою межею визначається так (лістинг Б.1): Critical, якщо x ≥ C; Warning, якщо W ≤ x < C; Normal, якщо x < W (3.1).
+     Для правила з нижньою межею знаки нерівностей змінюються на протилежні. Подія аномалії відкривається лише тоді, коли величина безперервно перебуває за порогом не менше D секунд, тож поодинокий викид датчика не вважається аномалією. Подія рівня попередження, під час якої величина досягла критичного порогу, ескалюється до критичної.
+     Щоб значення, яке коливається біля порогу, не відкривало й не закривало подію на кожному відліку, подія закривається з урахуванням гістерезису:
+x < W - H (верхня межа);   x > W+ H (нижня межа) (3.2).
+     Для кожної критичної події сервер шукає активний (Open або InProgress) сервісний випадок пристрою. Якщо він є, подія прив'язується до нього як додатковий доказ; інакше створюється новий випадок з пріоритетом Critical і джерелом Automatic. Автоматичне створення можна вимкнути в налаштуваннях системи.
+     Після аналізу перераховується поточний робочий режим пристрою: він дорівнює найсерйознішому рівню незавершених аномалій. Зміна режиму закриває попередній інтервал таблиці ModeInterval і відкриває новий. Відліки, події, сервісні випадки та інтервали режимів зберігаються одним викликом SaveChangesAsync, тобто в одній транзакції.
+     
+     
+     3.4 Контроль доступності пристроїв
+     Фонова служба ConnectivityMonitor (системний планувальник) періодично, за замовчуванням кожні 30 с, перевіряє пристрої, що мають стан Online. Пристрій вважається недоступним, якщо від останнього сигналу минуло більше N очікуваних інтервалів телеметрії (лістинг Б.3):
+t_now - t_last > Δt · N,          (3.3)
+     де t_last — час останнього сигналу, Δt — очікуваний інтервал телеметрії пристрою, N — допустима кількість пропущених інтервалів із налаштувань системи (за замовчуванням 3). Для такого пристрою встановлюється стан Offline і реєструється подія ConnectionLost. Коли пристрій знову надсилає телеметрію або сигнал присутності, подія втрати зв'язку закривається, а в журналі з'являється подія ConnectionRestored. Збій однієї перевірки (наприклад, тимчасова недоступність БД) записується в журнал і не зупиняє службу.
+     3.5 Математична обробка даних вимірювань
+     Для кожного вузла пристрою за вибраний період обчислюється описова статистика (лістинг Б.4). Середнє та середнє квадратичне відхилення обчислюються за формулами:
+x̄ =  1/n  · Σx_i;     s = √(  (Σ (x_i  - x̄)²)/((n - 1))   ).          (3.4)
+     Медіана та 95-й процентиль обчислюються методом лінійної інтерполяції між сусідніми рангами впорядкованої вибірки x_0 ≤ … ≤ x_(n-1):
+r = (p )/100  · (n - 1),   k = ⌊r⌋,   P_p= x_k + (r - k) · (x_(k+1) -  x_k).          (3.5)
+     Повнота даних визначається як частка отриманих відліків від очікуваних за інтервалом телеметрії (повнота = n/(T/( Δt))  · 100% а кількість втрачених відліків — за пропусками в порядкових номерах seq. Додатково обчислюється частка періоду, яку пристрій працював у кожному робочому режимі.
+     Для оцінювання якості ремонту порівнюються показники за однакові вікна до відкриття сервісного випадку та після його вирішення. Значущість зміни середнього перевіряється t-критерієм Велча, який не вимагає рівності дисперсій вибірок:
+t = (x ̄_2  - x ̄_1) / √(  (s_1^2)/n_1 +   (s_2^2)/n_2   ).          (3.6)
+     Зміна вважається значущою, якщо |t| ≥ 1,96 (рівень значущості 0,05). Висновок Improved або Worsened формується з урахуванням напрямку порогового правила: для температури покращенням є зменшення середнього, для напруги та обертів вентилятора — збільшення.
+     Значення зберігаються в БД в одиницях СІ, а у відповідях переводяться в систему одиниць користувача. Серед метрик системи від неї залежить лише температура: для рівнів T_F  = T_C  ·  9/5  + 32, для різниць і стандартного відхилення — лише множник 9/5.
+     3.6 Підсумок діагностичного журналу
+     Для сервісного випадку сервер формує журнал подій пристрою за заданий період: кожен запис містить посилання виду [E123], час, тип, рівень серйозності, метрику та тривалість. Журнал разом з інструкцією передається в Google Gemini API. Інструкція вимагає спиратися лише на журнал, супроводжувати кожне твердження посиланням на записи та не називати остаточну причину несправності.
+     Відповідь моделі перевіряється: із тексту виділяються посилання [E…], і зберігаються лише ті, що відповідають записам наданого журналу (лістинг Б.5). Відповідь без жодного коректного посилання відхиляється. Якщо модель недоступна, ключ API не задано або відповідь відхилено, підсумок формує резервний алгоритм за статистикою подій. Посилання підсумку зберігаються в таблиці SummaryReference.
+     3.7 Функції адміністрування
+     Функції адміністрування доступні лише керівнику сервісного центру:
+– керування користувачами: створення, зміна ролі, блокування; видалення персональних даних;
+– налаштування бізнес-логіки: автоматичне створення сервісних випадків, кількість пропущених інтервалів до втрати зв'язку, строк зберігання вимірювань;
+– резервне копіювання БД командою BACKUP DATABASE, перегляд історії копій із системної БД msdb і відновлення командою RESTORE DATABASE лише з копій цієї історії (лістинг Б.6);
+– експорт та імпорт налаштувань, довідників метрик і типів пристроїв та порогових правил у форматі JSON; записи пов'язуються за природними ключами (код метрики, назва типу), тому файл переноситься між серверами;
+– вивантаження вимірювань пристрою у файл CSV;
+– видалення вимірювань, старших за строк зберігання, одним SQL-запитом (лістинг Б.7).
+     Кожен користувач може переглянути та змінити власний профіль, змінити пароль і вивантажити всі свої персональні дані.
+     3.8 Локалізація та інтернаціоналізація
+     Сервер формує повідомлення українською (за замовчуванням) та англійською мовами. Мова запиту визначається в такому порядку: параметр culture, мова з профілю користувача, заголовок Accept-Language. Заголовки відповідей про помилки (ProblemDetails) і помилок валідації перекладено через файли ресурсів SharedResource.resx та SharedResource.uk.resx.
+     Усі мітки часу зберігаються в UTC, а у відповідях статистики та часових рядів додатково наводяться в часовому поясі користувача з урахуванням літнього часу. Значення вимірювань переводяться в метричну або імперську систему одиниць відповідно до профілю. 
+     3.9 Нові маршрути API
+     Маршрути, додані в лабораторній роботі, наведено в таблиці 3.2. Повна специфікація формується автоматично у форматі OpenAPI і доступна за адресою /swagger.
+     Таблиця 3.2 — Нові маршрути API серверної частини
+МетодМаршрутДоступПризначенняPOST/api/auth/loginусівхід, отримання токена JWTGET, POST/api/usersManagerсписок і створення користувачівGET, PUT, DELETE/api/users/{id}Managerперегляд, зміна, знеособлення користувачаPATCH/api/users/{id}/blockManagerблокування або розблокуванняGET, PUT/api/users/meусі ролівласний профіль і налаштуванняPOST/api/users/me/passwordусі ролізміна пароляGET/api/users/me/personal-dataусі ролівивантаження персональних данихGET/api/devices/{deviceId}/eventsусі роліжурнал подій пристроюGET/api/devices/{deviceId}/mode-intervalsусі роліінтервали робочих режимівGET/api/devices/{deviceId}/statisticsусі ролістатистика за періодGET/api/service-cases/{id}/repair-comparisonManager, Engineerпорівняння до і після ремонтуGET, POST/api/service-cases/{id}/summariesManager, Engineerпідсумки діагностичного журналуGET, PUT/api/admin/settingsManagerналаштування системиGET, POST/api/admin/backupsManagerісторія і створення резервних копійPOST/api/admin/backups/{backupId}/restoreManagerвідновлення БДGET/api/admin/configuration/exportManagerекспорт налаштувань і довідниківPOST/api/admin/configuration/importManagerімпорт налаштувань і довідниківGET/api/admin/export/measurementsManagerвивантаження вимірювань у CSVPOST/api/admin/maintenance/cleanupManagerвидалення застарілих вимірювань     
+
+     3.10 Перевірка роботи серверної частини
+     Роботу реалізованих функцій перевірено в Swagger UI. Для перевірки використано тестові облікові записи керівника, інженера та представника клієнта з початкових даних і тестовий пристрій SRV-0001 з пороговим правилом для температури: поріг попередження 70 °C, критичний поріг 85 °C, тривалість 60 с, гістерезис 3 °C. Нижче наведено перевірку найважливіших функцій.
+     Вхід у систему
+     Керівник увійшов запитом POST /api/auth/login і отримав токен JWT та свій профіль (рисунок 3.1). Токен передано в Swagger UI через кнопку Authorize.
+     Тіло запиту: 
+       { "email": "manager@healthgear.example", "password": "Manager#2026" }
+     
+Рисунок 3.1 — Вхід керівника: POST /api/auth/login, код 200
+
+     Розмежування доступу
+     Представник клієнта з англійською мовою в профілі звернувся до налаштувань системи й отримав відмову з кодом 403; заголовок помилки сформовано англійською мовою (рисунок 3.2).
+     
+
+Рисунок 3.2 — Відмова в доступі клієнту: GET /api/admin/settings, код 403
+
+     Виявлення критичної аномалії
+     Тестовий пристрій надіслав пакет, у якому температура вузла T1 перевищувала поріг попередження 60 с і досягла критичного значення 88 °C. Сервер відкрив критичну подію та автоматично створив сервісний випадок №5 (рисунок 3.3).
+     Тіло запиту:
+ {
+    "readings": [
+      { "nodeCode": "T1", "seq": 101, "measuredAt": "2026-12-03T10:00:00Z", "value": 72 },
+      { "nodeCode": "T1", "seq": 102, "measuredAt": "2026-12-03T10:00:30Z", "value": 76 },
+      { "nodeCode": "T1", "seq": 103, "measuredAt": "2026-12-03T10:01:00Z", "value": 88 }
+    ]
+  }
+
+
+Рисунок 3.3 — Виявлення критичної аномалії: POST /api/telemetry, код 202
+
+     Закриття аномалії з урахуванням гістерезису
+     Наступний пакет містив значення 68 °C, яке нижче порогу 70 °C, але не нижче межі гістерезису 67 °C, тому подія залишилася відкритою, і значення 60 °C, після якого подію закрито (рисунок 3.4).
+     Тіло запиту:
+  {
+    "readings": [
+      { "nodeCode": "T1", "seq": 104, "measuredAt": "2026-12-03T10:01:30Z", "value": 68 },
+      { "nodeCode": "T1", "seq": 105, "measuredAt": "2026-12-03T10:02:30Z", "value": 60 }
+    ]
+  }
+
+
+Рисунок 3.4 — Закриття аномалії: POST /api/telemetry, код 202
+
+     
+     Журнал подій пристрою
+     Запит GET /api/devices/1/events повернув критичну аномалію з часом початку й завершення та ідентифікатором сервісного випадку (рисунок 3.5).
+     
+
+Рисунок 3.5 — Журнал подій пристрою: GET /api/devices/{deviceId}/events, код 200
+
+     Статистика у системі одиниць і часовому поясі користувача
+     Для представника клієнта з імперською системою одиниць і часовим поясом America/New_York температура наведена в °F, а межі періоду — в місцевому часі зі зміщенням -05:00 (рисунок 3.6).
+     
+ 
+Рисунок 3.6 — Статистика пристрою: GET /api/devices/{deviceId}/statistics, код 200
+
+     Порівняння до і після ремонту
+     Після переведення сервісного випадку в стан Resolved запит GET /api/service-cases/{id}/repair-comparison повернув статистику обох періодів, t-статистику Велча та висновок для кожної метрики (рисунок 3.7).
+     
+
+Рисунок 3.7 — Порівняння режимів: GET /api/service-cases/{id}/repair-comparison, код 200
+     
+     Підсумок діагностичного журналу
+     Інженер сформував підсумок журналу сервісного випадку; текст містить посилання на записи журналу, перелік яких наведено в полі referencedEventIds (рисунок 3.8).
+     
+
+Рисунок 3.8 — Підсумок журналу: POST /api/service-cases/{id}/summaries, код 201
+
+     
+     Втрата та відновлення зв'язку
+     Пристрій перестав надсилати дані, і фонова служба зафіксувала втрату зв'язку; після сигналу присутності зв'язок відновлено (рисунок 3.9).
+
+
+Рисунок 3.9 — Події втрати й відновлення зв'язку: GET /api/devices/{deviceId}/events, код 200
+
+
+
+4 ВИСНОВКИ
+     В ході лабораторної роботи розроблено бізнес-логіку та функції адміністрування серверної частини програмної системи для моніторингу стану електронних пристроїв, створено UML-діаграму діяльності та UML-діаграму взаємодії серверної частини.
+     Реалізовано виявлення аномальних робочих режимів за пороговими правилами з урахуванням тривалості порушення та гістерезису, автоматичне створення сервісних випадків, контроль доступності пристроїв, описову статистику часових рядів і порівняння режимів до та після ремонту за t-критерієм Велча, а також підсумок діагностичного журналу мовною моделлю з перевіркою посилань на записи журналу.
+     Реалізовано автентифікацію за токенами JWT, розмежування доступу за ролями, керування користувачами та налаштуваннями, резервне копіювання й відновлення БД, експорт та імпорт даних, а також локалізацію українською та англійською мовами. Перевірка в Swagger UI підтвердила коректну роботу реалізованих функцій.
+
+
+
+ДОДАТОК А
+Графічні матеріали
+
+
+Рисунок А.1 — UML-діаграма діяльності серверної частини
+
+
+Рисунок А.2 — UML-діаграма взаємодії серверної частини
+     
+     
+     
+     
+
+
+ДОДАТОК Б
+Програмний код
+
+Лістинг Б.1 — Правила порівняння відліку з пороговим правилом (ThresholdEvaluator.cs)
+ 1  using HealthGear.Domain.Entities;
+ 2  using HealthGear.Domain.Enums;
+ 3  
+ 4  namespace HealthGear.Application.Monitoring;
+ 5  
+ 6  /// <summary>
+ 7  /// Математичні правила порівняння відліку з пороговим правилом.
+ 8  /// </summary>
+ 9  /// <remarks>
+10  /// Напрямок правила визначається співвідношенням порогів: якщо критичний поріг вищий
+11  /// за поріг попередження, небезпечним є зростання величини (перегрівання);
+12  /// якщо нижчий — її спадання (просідання напруги, зупинка вентилятора).
+13  /// </remarks>
+14  public static class ThresholdEvaluator
+15  {
+16      public static bool IsUpperBound(ThresholdRule rule)
+17      {
+18          return rule.CriticalValue >= rule.WarningValue;
+19      }
+20  
+21      /// <summary>
+22      /// Визначає робочий режим, якому відповідає значення.
+23      /// </summary>
+24      public static OperatingMode Classify(decimal value, ThresholdRule rule)
+25      {
+26          if (IsBeyond(value, rule.CriticalValue, rule))
+27          {
+28              return OperatingMode.Critical;
+29          }
+30  
+31          return IsBeyond(value, rule.WarningValue, rule) ? OperatingMode.Warning : OperatingMode.Normal;
+32      }
+33  
+34      /// <summary>
+35      /// Чи повернулося значення в норму з урахуванням гістерезису.
+36      /// </summary>
+37      /// <remarks>
+38      /// Без гістерезису значення, що коливається біля порогу, відкривало б і закривало подію
+39      /// на кожному відліку. Тому подія закривається лише тоді, коли величина відступила
+40      /// від порогу попередження щонайменше на значення гістерезису.
+41      /// </remarks>
+42      public static bool IsRecovered(decimal value, ThresholdRule rule)
+43      {
+44          return IsUpperBound(rule)
+45              ? value < rule.WarningValue - rule.Hysteresis
+46              : value > rule.WarningValue + rule.Hysteresis;
+47      }
+48  
+49      public static EventSeverity ToSeverity(OperatingMode mode)
+50      {
+51          return mode switch
+52          {
+53              OperatingMode.Critical => EventSeverity.Critical,
+54              OperatingMode.Warning => EventSeverity.Warning,
+55              _ => EventSeverity.Info
+56          };
+57      }
+58  
+59      public static OperatingMode ToMode(EventSeverity severity)
+60      {
+61          return severity switch
+62          {
+63              EventSeverity.Critical => OperatingMode.Critical,
+64              EventSeverity.Warning => OperatingMode.Warning,
+65              _ => OperatingMode.Normal
+66          };
+67      }
+68  
+69      private static bool IsBeyond(decimal value, decimal threshold, ThresholdRule rule)
+70      {
+71          return IsUpperBound(rule) ? value >= threshold : value <= threshold;
+72      }
+73  }
+
+Лістинг Б.2 — Виявлення аномальних робочих режимів (AnomalyDetectionService.cs)
+  1  using HealthGear.Application.Common.Interfaces;
+  2  using HealthGear.Domain.Entities;
+  3  using HealthGear.Domain.Enums;
+  4  using Microsoft.EntityFrameworkCore;
+  5  
+  6  namespace HealthGear.Application.Monitoring;
+  7  
+  8  /// <summary>
+  9  /// Виявляє аномальні робочі режими в нових відліках за пороговими правилами типу пристрою.
+ 10  /// </summary>
+ 11  /// <remarks>
+ 12  /// Подія відкривається лише тоді, коли величина безперервно перебуває за порогом
+ 13  /// щонайменше <see cref="ThresholdRule.DurationSec"/> секунд: поодинокий викид датчика
+ 14  /// не вважається аномалією. Закривається подія з урахуванням гістерезису.
+ 15  /// </remarks>
+ 16  public class AnomalyDetectionService(
+ 17      IAppDbContext context,
+ 18      IServiceCaseAutomation serviceCaseAutomation,
+ 19      IOperatingModeTracker modeTracker) : IAnomalyDetectionService
+ 20  {
+ 21      public async Task<AnomalyChanges> ProcessAsync(
+ 22          Device device, DateTime batchFromUtc, DateTime batchToUtc, CancellationToken cancellationToken)
+ 23      {
+ 24          var changes = new AnomalyChanges();
+ 25          var nodesWithRules = await LoadNodesWithRulesAsync(device, cancellationToken);
+ 26  
+ 27          foreach (var (node, rule) in nodesWithRules)
+ 28          {
+ 29              var readings = await LoadReadingsAsync(node.Id, batchFromUtc.AddSeconds(-rule.DurationSec), batchToUtc, cancellationToken);
+ 30              await ProcessNodeAsync(device, node, rule, readings, batchFromUtc, changes, cancellationToken);
+ 31          }
+ 32  
+ 33          await modeTracker.UpdateAsync(device.Id, batchToUtc, cancellationToken);
+ 34  
+ 35          return changes;
+ 36      }
+ 37  
+ 38      private async Task ProcessNodeAsync(
+ 39          Device device,
+ 40          MeasurementNode node,
+ 41          ThresholdRule rule,
+ 42          IReadOnlyList<Reading> readings,
+ 43          DateTime batchFromUtc,
+ 44          AnomalyChanges changes,
+ 45          CancellationToken cancellationToken)
+ 46      {
+ 47          var openEvent = await FindOpenEventAsync(device.Id, rule.Id, cancellationToken);
+ 48  
+ 49          // Відліки до початку відкритої події або до кінця останньої закритої вже враховано раніше.
+ 50          var watermark = openEvent?.StartedAt ?? await GetLastClosedAtAsync(device.Id, rule.Id, cancellationToken);
+ 51  
+ 52          DateTime? runStartedAt = null;
+ 53          var runMode = OperatingMode.Normal;
+ 54  
+ 55          foreach (var reading in readings.Where(r => watermark is null || r.MeasuredAt > watermark))
+ 56          {
+ 57              var mode = ThresholdEvaluator.Classify(reading.Value, rule);
+ 58  
+ 59              if (openEvent is not null)
+ 60              {
+ 61                  // Під час відкритої події старі відліки з вікна аналізу вже оброблено попереднім пакетом.
+ 62                  if (reading.MeasuredAt < batchFromUtc)
+ 63                  {
+ 64                      continue;
+ 65                  }
+ 66  
+ 67                  if (ThresholdEvaluator.IsRecovered(reading.Value, rule))
+ 68                  {
+ 69                      openEvent.EndedAt = reading.MeasuredAt;
+ 70                      changes.Closed.Add(openEvent);
+ 71                      openEvent = null;
+ 72                  }
+ 73                  else if (mode == OperatingMode.Critical && openEvent.Severity != EventSeverity.Critical)
+ 74                  {
+ 75                      openEvent.Severity = EventSeverity.Critical;
+ 76                      changes.Escalated.Add(openEvent);
+ 77                      await AttachToServiceCaseAsync(device, node, openEvent, changes, cancellationToken);
+ 78                  }
+ 79  
+ 80                  continue;
+ 81              }
+ 82  
+ 83              if (mode == OperatingMode.Normal)
+ 84              {
+ 85                  runStartedAt = null;
+ 86                  runMode = OperatingMode.Normal;
+ 87                  continue;
+ 88              }
+ 89  
+ 90              runStartedAt ??= reading.MeasuredAt;
+ 91              runMode = mode > runMode ? mode : runMode;
+ 92  
+ 93              if ((reading.MeasuredAt - runStartedAt.Value).TotalSeconds < rule.DurationSec)
+ 94              {
+ 95                  continue;
+ 96              }
+ 97  
+ 98              openEvent = OpenEvent(device, rule, ThresholdEvaluator.ToSeverity(runMode), runStartedAt.Value);
+ 99              changes.Opened.Add(openEvent);
+100              runStartedAt = null;
+101              runMode = OperatingMode.Normal;
+102  
+103              if (openEvent.Severity == EventSeverity.Critical)
+104              {
+105                  await AttachToServiceCaseAsync(device, node, openEvent, changes, cancellationToken);
+106              }
+107          }
+108      }
+109  
+110      private DeviceEvent OpenEvent(Device device, ThresholdRule rule, EventSeverity severity, DateTime startedAt)
+111      {
+112          var deviceEvent = new DeviceEvent
+113          {
+114              DeviceId = device.Id,
+115              RuleId = rule.Id,
+116              EventType = DeviceEventType.Anomaly,
+117              Severity = severity,
+118              StartedAt = startedAt
+119          };
+120  
+121          context.DeviceEvents.Add(deviceEvent);
+122          return deviceEvent;
+123      }
+124  
+125      private async Task AttachToServiceCaseAsync(
+126          Device device,
+127          MeasurementNode node,
+128          DeviceEvent deviceEvent,
+129          AnomalyChanges changes,
+130          CancellationToken cancellationToken)
+131      {
+132          var reason = $"Critical {node.Metric.Name.ToLowerInvariant()} anomaly ({node.Code})";
+133          var createdCase = await serviceCaseAutomation.AttachAsync(device, deviceEvent, reason, cancellationToken);
+134  
+135          if (createdCase is not null)
+136          {
+137              changes.CreatedServiceCases.Add(createdCase);
+138          }
+139      }
+140  
+141      private async Task<List<(MeasurementNode Node, ThresholdRule Rule)>> LoadNodesWithRulesAsync(
+142          Device device, CancellationToken cancellationToken)
+143      {
+144          var nodes = await context.MeasurementNodes
+145              .AsNoTracking()
+146              .Include(n => n.Metric)
+147              .Where(n => n.DeviceId == device.Id)
+148              .ToListAsync(cancellationToken);
+149  
+150          var rulesByMetric = await context.ThresholdRules
+151              .AsNoTracking()
+152              .Where(r => r.DeviceTypeId == device.DeviceTypeId && r.IsEnabled)
+153              .ToDictionaryAsync(r => r.MetricId, cancellationToken);
+154  
+155          return nodes
+156              .Where(n => rulesByMetric.ContainsKey(n.MetricId))
+157              .Select(n => (n, rulesByMetric[n.MetricId]))
+158              .ToList();
+159      }
+160  
+161      /// <summary>
+162      /// Об'єднує збережені відліки вузла з відліками поточного пакета, які ще не записано в БД.
+163      /// </summary>
+164      private async Task<IReadOnlyList<Reading>> LoadReadingsAsync(
+165          int nodeId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken)
+166      {
+167          var saved = await context.Measurements
+168              .AsNoTracking()
+169              .Where(m => m.NodeId == nodeId && m.IsValid && m.MeasuredAt >= fromUtc && m.MeasuredAt <= toUtc)
+170              .Select(m => new Reading(m.MeasuredAt, m.Seq, m.Value))
+171              .ToListAsync(cancellationToken);
+172  
+173          var pending = context.Measurements.Local
+174              .Where(m => m.Id == 0 && m.NodeId == nodeId && m.IsValid)
+175              .Select(m => new Reading(m.MeasuredAt, m.Seq, m.Value));
+176  
+177          return saved
+178              .Concat(pending)
+179              .OrderBy(r => r.MeasuredAt)
+180              .ThenBy(r => r.Seq)
+181              .ToList();
+182      }
+183  
+184      private async Task<DeviceEvent?> FindOpenEventAsync(int deviceId, int ruleId, CancellationToken cancellationToken)
+185      {
+186          // Кілька вузлів однієї метрики (два датчики температури) працюють з однією подією правила.
+187          return context.DeviceEvents.Local.FirstOrDefault(e =>
+188                     e.DeviceId == deviceId && e.RuleId == ruleId && e.EventType == DeviceEventType.Anomaly && e.EndedAt is null)
+189                 ?? await context.DeviceEvents
+190                     .Where(e => e.DeviceId == deviceId
+191                                 && e.RuleId == ruleId
+192                                 && e.EventType == DeviceEventType.Anomaly
+193                                 && e.EndedAt == null)
+194                     .OrderByDescending(e => e.StartedAt)
+195                     .FirstOrDefaultAsync(cancellationToken);
+196      }
+197  
+198      private async Task<DateTime?> GetLastClosedAtAsync(int deviceId, int ruleId, CancellationToken cancellationToken)
+199      {
+200          return await context.DeviceEvents
+201              .Where(e => e.DeviceId == deviceId && e.RuleId == ruleId && e.EndedAt != null)
+202              .MaxAsync(e => e.EndedAt, cancellationToken);
+203      }
+204  
+205      private readonly record struct Reading(DateTime MeasuredAt, long Seq, decimal Value);
+206  }
+
+Лістинг Б.3 — Контроль доступності пристроїв (ConnectivityService.cs)
+ 1  using HealthGear.Application.Common.Interfaces;
+ 2  using HealthGear.Application.Settings;
+ 3  using HealthGear.Domain.Entities;
+ 4  using HealthGear.Domain.Enums;
+ 5  using Microsoft.EntityFrameworkCore;
+ 6  
+ 7  namespace HealthGear.Application.Monitoring;
+ 8  
+ 9  public class ConnectivityService(
+10      IAppDbContext context,
+11      ISystemSettingsService settingsService,
+12      TimeProvider timeProvider) : IConnectivityService
+13  {
+14      public async Task MarkSeenAsync(Device device, DateTime seenAtUtc, CancellationToken cancellationToken)
+15      {
+16          if (device.ConnectionStatus == ConnectionStatus.Offline)
+17          {
+18              await RegisterRestoredConnectionAsync(device, seenAtUtc, cancellationToken);
+19          }
+20  
+21          device.ConnectionStatus = ConnectionStatus.Online;
+22          device.LastSeenAt = seenAtUtc;
+23      }
+24  
+25      public async Task<int> DetectLostConnectionsAsync(CancellationToken cancellationToken)
+26      {
+27          var settings = await settingsService.GetEntityAsync(cancellationToken);
+28          var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
+29  
+30          var onlineDevices = await context.Devices
+31              .Where(d => d.IsActive && d.ConnectionStatus == ConnectionStatus.Online && d.LastSeenAt != null)
+32              .ToListAsync(cancellationToken);
+33  
+34          var lostDevices = onlineDevices
+35              .Where(d => IsSilentTooLong(d, settings.OfflineAfterMissedIntervals, nowUtc))
+36              .ToList();
+37  
+38          foreach (var device in lostDevices)
+39          {
+40              device.ConnectionStatus = ConnectionStatus.Offline;
+41              context.DeviceEvents.Add(new DeviceEvent
+42              {
+43                  DeviceId = device.Id,
+44                  EventType = DeviceEventType.ConnectionLost,
+45                  Severity = EventSeverity.Warning,
+46                  // Зв'язок втрачено одразу після останнього сигналу, а не в момент перевірки.
+47                  StartedAt = device.LastSeenAt!.Value
+48              });
+49          }
+50  
+51          if (lostDevices.Count > 0)
+52          {
+53              await context.SaveChangesAsync(cancellationToken);
+54          }
+55  
+56          return lostDevices.Count;
+57      }
+58  
+59      /// <summary>
+60      /// Пристрій вважається недоступним, якщо від останнього сигналу минуло більше,
+61      /// ніж <paramref name="missedIntervals"/> очікуваних інтервалів телеметрії.
+62      /// </summary>
+63      public static bool IsSilentTooLong(Device device, int missedIntervals, DateTime nowUtc)
+64      {
+65          if (device.LastSeenAt is null || device.TelemetryIntervalSec <= 0)
+66          {
+67              return false;
+68          }
+69  
+70          var allowedSilence = TimeSpan.FromSeconds((double)device.TelemetryIntervalSec * missedIntervals);
+71          return nowUtc - device.LastSeenAt.Value > allowedSilence;
+72      }
+73  
+74      private async Task RegisterRestoredConnectionAsync(Device device, DateTime seenAtUtc, CancellationToken cancellationToken)
+75      {
+76          var lostEvent = await context.DeviceEvents
+77              .Where(e => e.DeviceId == device.Id && e.EventType == DeviceEventType.ConnectionLost && e.EndedAt == null)
+78              .OrderByDescending(e => e.StartedAt)
+79              .FirstOrDefaultAsync(cancellationToken);
+80  
+81          if (lostEvent is not null)
+82          {
+83              lostEvent.EndedAt = seenAtUtc;
+84          }
+85  
+86          context.DeviceEvents.Add(new DeviceEvent
+87          {
+88              DeviceId = device.Id,
+89              EventType = DeviceEventType.ConnectionRestored,
+90              Severity = EventSeverity.Info,
+91              StartedAt = seenAtUtc,
+92              EndedAt = seenAtUtc
+93          });
+94      }
+95  }
+
+Лістинг Б.4 — Описова статистика та t-критерій Велча (StatisticsCalculator.cs)
+ 1  namespace HealthGear.Application.Analytics;
+ 2  
+ 3  /// <summary>
+ 4  /// Математичні методи обробки часових рядів вимірювань.
+ 5  /// </summary>
+ 6  public static class StatisticsCalculator
+ 7  {
+ 8      /// <summary>
+ 9      /// Критичне значення t-статистики для рівня значущості 0,05 (двобічний критерій).
+10      /// Для вибірок у десятки й сотні відліків розподіл Стьюдента близький до нормального.
+11      /// </summary>
+12      public const double SignificanceThreshold = 1.96;
+13  
+14      public static DescriptiveStatistics? Describe(IReadOnlyCollection<double> values)
+15      {
+16          if (values.Count == 0)
+17          {
+18              return null;
+19          }
+20  
+21          var sorted = values.Order().ToArray();
+22          var mean = sorted.Average();
+23  
+24          return new DescriptiveStatistics(
+25              sorted.Length,
+26              sorted[0],
+27              sorted[^1],
+28              mean,
+29              StandardDeviation(sorted, mean),
+30              Percentile(sorted, 50),
+31              Percentile(sorted, 95));
+32      }
+33  
+34      /// <summary>
+35      /// Процентиль за методом лінійної інтерполяції між сусідніми рангами.
+36      /// </summary>
+37      /// <param name="sorted">Значення, впорядковані за зростанням.</param>
+38      /// <param name="percent">Процентиль від 0 до 100.</param>
+39      public static double Percentile(IReadOnlyList<double> sorted, double percent)
+40      {
+41          ArgumentOutOfRangeException.ThrowIfNegative(percent);
+42          ArgumentOutOfRangeException.ThrowIfGreaterThan(percent, 100);
+43  
+44          if (sorted.Count == 0)
+45          {
+46              throw new ArgumentException("The sample is empty.", nameof(sorted));
+47          }
+48  
+49          var rank = percent / 100 * (sorted.Count - 1);
+50          var lower = (int)Math.Floor(rank);
+51          var upper = (int)Math.Ceiling(rank);
+52  
+53          return sorted[lower] + (rank - lower) * (sorted[upper] - sorted[lower]);
+54      }
+55  
+56      /// <summary>
+57      /// t-статистика Велча для різниці середніх двох незалежних вибірок з різними дисперсіями.
+58      /// </summary>
+59      /// <returns><c>null</c>, якщо в будь-якій вибірці менше двох значень або обидві вибірки сталі.</returns>
+60      public static double? WelchT(DescriptiveStatistics before, DescriptiveStatistics after)
+61      {
+62          if (before.Count < 2 || after.Count < 2)
+63          {
+64              return null;
+65          }
+66  
+67          var standardError = Math.Sqrt(
+68              Square(before.StandardDeviation) / before.Count + Square(after.StandardDeviation) / after.Count);
+69  
+70          // Обидві вибірки сталі: статистика не визначена, різницю оцінюють за самими середніми.
+71          return standardError == 0 ? null : (after.Mean - before.Mean) / standardError;
+72      }
+73  
+74      /// <summary>
+75      /// Відносна зміна у відсотках; <c>null</c>, якщо початкове значення нульове.
+76      /// </summary>
+77      public static double? PercentChange(double before, double after)
+78      {
+79          return before == 0 ? null : (after - before) / Math.Abs(before) * 100;
+80      }
+81  
+82      private static double StandardDeviation(IReadOnlyList<double> values, double mean)
+83      {
+84          if (values.Count < 2)
+85          {
+86              return 0;
+87          }
+88  
+89          var sumOfSquares = values.Sum(v => Square(v - mean));
+90          return Math.Sqrt(sumOfSquares / (values.Count - 1));
+91      }
+92  
+93      private static double Square(double value)
+94      {
+95          return value * value;
+96      }
+97  }
+
+Лістинг Б.5 — Перевірка посилань підсумку журналу (SummaryReferenceParser.cs)
+ 1  using System.Globalization;
+ 2  using System.Text.RegularExpressions;
+ 3  
+ 4  namespace HealthGear.Application.Diagnostics;
+ 5  
+ 6  /// <summary>
+ 7  /// Виділяє з тексту підсумку посилання виду <c>[E123]</c> на записи журналу.
+ 8  /// </summary>
+ 9  public static partial class SummaryReferenceParser
+10  {
+11      /// <summary>
+12      /// Повертає ідентифікатори подій, на які посилається текст, лише з числа наданих моделі.
+13      /// Посилання на неіснуючі записи відкидаються: висновок має спиратися на реальний журнал.
+14      /// </summary>
+15      public static IReadOnlyList<long> Parse(string text, IReadOnlySet<long> knownEventIds)
+16      {
+17          return ReferencePattern()
+18              .Matches(text)
+19              .Select(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))
+20              .Where(knownEventIds.Contains)
+21              .Distinct()
+22              .ToList();
+23      }
+24  
+25      [GeneratedRegex(@"\[E(\d{1,18})\]")]
+26      private static partial Regex ReferencePattern();
+27  }
+
+Лістинг Б.6 — Резервне копіювання та відновлення БД (SqlServerBackupService.cs)
+  1  using HealthGear.Application.Administration;
+  2  using HealthGear.Application.Common.Exceptions;
+  3  using HealthGear.Infrastructure.Persistence;
+  4  using Microsoft.Data.SqlClient;
+  5  using Microsoft.EntityFrameworkCore;
+  6  using Microsoft.Extensions.Options;
+  7  
+  8  namespace HealthGear.Infrastructure.Administration;
+  9  
+ 10  /// <summary>
+ 11  /// Резервне копіювання засобами MS SQL Server (BACKUP / RESTORE DATABASE).
+ 12  /// Історія копій береться з системної БД msdb, тому сервер API не потребує доступу до файлів копій.
+ 13  /// </summary>
+ 14  public class SqlServerBackupService(
+ 15      AppDbContext context,
+ 16      IOptions<BackupOptions> options,
+ 17      TimeProvider timeProvider) : IDatabaseBackupService
+ 18  {
+ 19      private const int BackupHistoryLimit = 50;
+ 20  
+ 21  
+ 22      private readonly BackupOptions _options = options.Value;
+ 23  
+ 24      public async Task<BackupDto> CreateBackupAsync(CancellationToken cancellationToken)
+ 25      {
+ 26          var databaseName = GetDatabaseName();
+ 27          var directory = _options.Directory ?? await GetDefaultBackupDirectoryAsync(cancellationToken);
+ 28          var timestamp = timeProvider.GetUtcNow().UtcDateTime.ToString("yyyyMMdd_HHmmss");
+ 29          var filePath = Path.Combine(directory, $"{databaseName}_{timestamp}.bak");
+ 30          var backupName = $"{databaseName} full backup {timestamp}";
+ 31  
+ 32          // Ім'я БД і шлях передаються як параметри: BACKUP приймає змінні замість літералів.
+ 33          await context.Database.ExecuteSqlAsync(
+ 34              $"BACKUP DATABASE {databaseName} TO DISK = {filePath} WITH INIT, NAME = {backupName}",
+ 35              cancellationToken);
+ 36  
+ 37          var backups = await GetBackupsAsync(cancellationToken);
+ 38          return backups.FirstOrDefault(b => string.Equals(b.FilePath, filePath, StringComparison.OrdinalIgnoreCase))
+ 39              ?? backups.First();
+ 40      }
+ 41  
+ 42      public async Task<IReadOnlyList<BackupDto>> GetBackupsAsync(CancellationToken cancellationToken)
+ 43      {
+ 44          var databaseName = GetDatabaseName();
+ 45  
+ 46          // Час у msdb зберігається за годинником сервера БД; зсув переводить його в UTC.
+ 47          var rows = await context.Database
+ 48              .SqlQuery<BackupHistoryRow>($"""
+ 49                  SELECT TOP ({BackupHistoryLimit})
+ 50                      b.backup_set_id AS Id,
+ 51                      f.physical_device_name AS FilePath,
+ 52                      DATEADD(minute, DATEDIFF(minute, GETDATE(), GETUTCDATE()), b.backup_finish_date) AS FinishedAt,
+ 53                      CAST(b.backup_size AS bigint) AS SizeBytes
+ 54                  FROM msdb.dbo.backupset AS b
+ 55                  JOIN msdb.dbo.backupmediafamily AS f ON f.media_set_id = b.media_set_id
+ 56                  WHERE b.database_name = {databaseName} AND b.type = 'D'
+ 57                  ORDER BY b.backup_finish_date DESC
+ 58                  """)
+ 59              .ToListAsync(cancellationToken);
+ 60  
+ 61          return rows
+ 62              .Select(r => new BackupDto(r.Id, r.FilePath, DateTime.SpecifyKind(r.FinishedAt, DateTimeKind.Utc), r.SizeBytes))
+ 63              .ToList();
+ 64      }
+ 65  
+ 66      public async Task RestoreBackupAsync(int backupId, CancellationToken cancellationToken)
+ 67      {
+ 68          var backup = (await GetBackupsAsync(cancellationToken)).FirstOrDefault(b => b.Id == backupId)
+ 69              ?? throw new NotFoundException($"Backup with id '{backupId}' was not found in the backup history.");
+ 70  
+ 71          var databaseName = GetDatabaseName();
+ 72          var quotedName = QuoteIdentifier(databaseName);
+ 73  
+ 74          // Під час відновлення БД не може мати інших підключень, тому команда виконується з master.
+ 75          var masterConnection = new SqlConnectionStringBuilder(context.Database.GetConnectionString())
+ 76          {
+ 77              InitialCatalog = "master",
+ 78              Pooling = false
+ 79          };
+ 80  
+ 81          await using var connection = new SqlConnection(masterConnection.ConnectionString);
+ 82          await connection.OpenAsync(cancellationToken);
+ 83  
+ 84          try
+ 85          {
+ 86              await ExecuteAsync(connection, $"ALTER DATABASE {quotedName} SET SINGLE_USER WITH ROLLBACK IMMEDIATE;", null, cancellationToken);
+ 87              await ExecuteAsync(connection, $"RESTORE DATABASE {quotedName} FROM DISK = @path WITH REPLACE;", backup.FilePath, cancellationToken);
+ 88          }
+ 89          finally
+ 90          {
+ 91              // Навіть після невдалого відновлення БД має повернутися в багатокористувацький режим.
+ 92              await ExecuteAsync(connection, $"ALTER DATABASE {quotedName} SET MULTI_USER;", null, CancellationToken.None);
+ 93              SqlConnection.ClearAllPools();
+ 94          }
+ 95      }
+ 96  
+ 97      private async Task ExecuteAsync(SqlConnection connection, string sql, string? path, CancellationToken cancellationToken)
+ 98      {
+ 99          await using var command = new SqlCommand(sql, connection) { CommandTimeout = _options.RestoreTimeoutSeconds };
+100          if (path is not null)
+101          {
+102              command.Parameters.AddWithValue("@path", path);
+103          }
+104  
+105          await command.ExecuteNonQueryAsync(cancellationToken);
+106      }
+107  
+108      private async Task<string> GetDefaultBackupDirectoryAsync(CancellationToken cancellationToken)
+109      {
+110          var directory = await context.Database
+111              .SqlQueryRaw<string>("SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS nvarchar(4000)) AS Value")
+112              .SingleOrDefaultAsync(cancellationToken);
+113  
+114          return string.IsNullOrWhiteSpace(directory)
+115              ? throw new InvalidOperationException("Backup directory is not configured and SQL Server has no default backup path.")
+116              : directory;
+117      }
+118  
+119      private string GetDatabaseName()
+120      {
+121          return context.Database.GetDbConnection().Database;
+122      }
+123  
+124      private static string QuoteIdentifier(string identifier)
+125      {
+126          return $"[{identifier.Replace("]", "]]")}]";
+127      }
+128  
+129      private sealed class BackupHistoryRow
+130      {
+131          public int Id { get; init; }
+132  
+133          public string FilePath { get; init; } = string.Empty;
+134  
+135          public DateTime FinishedAt { get; init; }
+136  
+137          public long SizeBytes { get; init; }
+138      }
+139  }
+
+Лістинг Б.7 — Видалення застарілих вимірювань (MaintenanceService.cs)
+ 1  using HealthGear.Application.Common.Interfaces;
+ 2  using HealthGear.Application.Settings;
+ 3  using Microsoft.EntityFrameworkCore;
+ 4  
+ 5  namespace HealthGear.Application.Administration;
+ 6  
+ 7  public class MaintenanceService(
+ 8      IAppDbContext context,
+ 9      ISystemSettingsService settingsService,
+10      TimeProvider timeProvider) : IMaintenanceService
+11  {
+12      public async Task<CleanupResultDto> DeleteExpiredMeasurementsAsync(CancellationToken cancellationToken)
+13      {
+14          var settings = await settingsService.GetEntityAsync(cancellationToken);
+15          var olderThan = timeProvider.GetUtcNow().UtcDateTime.AddDays(-settings.MeasurementRetentionDays);
+16  
+17          // Масове видалення одним SQL-запитом без завантаження записів у пам'ять.
+18          var deleted = await context.Measurements
+19              .Where(m => m.MeasuredAt < olderThan)
+20              .ExecuteDeleteAsync(cancellationToken);
+21  
+22          return new CleanupResultDto(deleted, olderThan);
+23      }
+24  }
+
+Лістинг Б.8 — Хешування паролів користувачів (PasswordHasher.cs)
+ 1  using System.Security.Cryptography;
+ 2  
+ 3  namespace HealthGear.Application.Common.Security;
+ 4  
+ 5  /// <summary>
+ 6  /// Хешування паролів алгоритмом PBKDF2 (HMAC-SHA256) з випадковою сіллю.
+ 7  /// </summary>
+ 8  /// <remarks>
+ 9  /// Формат збереженого значення: <c>PBKDF2-SHA256$ітерації$сіль(Base64)$хеш(Base64)</c>.
+10  /// Кількість ітерацій зберігається разом із хешем, тому її можна збільшити без втрати старих паролів.
+11  /// </remarks>
+12  public static class PasswordHasher
+13  {
+14      private const string Algorithm = "PBKDF2-SHA256";
+15      private const int SaltSizeInBytes = 16;
+16      private const int HashSizeInBytes = 32;
+17      private const int Iterations = 100_000;
+18      private const char Separator = '$';
+19  
+20      public static string Hash(string password)
+21      {
+22          ArgumentException.ThrowIfNullOrEmpty(password);
+23  
+24          var salt = RandomNumberGenerator.GetBytes(SaltSizeInBytes);
+25          var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, HashSizeInBytes);
+26  
+27          return string.Join(Separator, Algorithm, Iterations, Convert.ToBase64String(salt), Convert.ToBase64String(hash));
+28      }
+29  
+30      public static bool Verify(string password, string storedHash)
+31      {
+32          if (string.IsNullOrEmpty(password) || string.IsNullOrEmpty(storedHash))
+33          {
+34              return false;
+35          }
+36  
+37          var parts = storedHash.Split(Separator);
+38          if (parts.Length != 4 || parts[0] != Algorithm || !int.TryParse(parts[1], out var iterations))
+39          {
+40              return false;
+41          }
+42  
+43          try
+44          {
+45              var salt = Convert.FromBase64String(parts[2]);
+46              var expectedHash = Convert.FromBase64String(parts[3]);
+47              var actualHash = Rfc2898DeriveBytes.Pbkdf2(
+48                  password, salt, iterations, HashAlgorithmName.SHA256, expectedHash.Length);
+49  
+50              // Порівняння за сталий час не дає підбирати хеш за часом відповіді.
+51              return CryptographicOperations.FixedTimeEquals(actualHash, expectedHash);
+52          }
+53          catch (FormatException)
+54          {
+55              return false;
+56          }
+57      }
+58  }
+
+2
+
+
