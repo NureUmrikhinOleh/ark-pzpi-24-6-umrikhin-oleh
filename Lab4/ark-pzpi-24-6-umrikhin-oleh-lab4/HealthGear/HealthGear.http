@@ -1,0 +1,8 @@
+@HealthGear_HostAddress = http://localhost:5261
+
+# Основне тестування виконується у Swagger UI: http://localhost:5261/swagger
+
+GET {{HealthGear_HostAddress}}/swagger/v1/swagger.json
+Accept: application/json
+
+###
