@@ -85,6 +85,32 @@ public class TelemetryService(
         await context.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task<DeviceConfigurationDto> GetConfigurationAsync(int deviceId, CancellationToken cancellationToken)
+    {
+        var device = await FindDeviceAsync(deviceId, cancellationToken);
+
+        // Правило задається для типу пристрою й метрики, а пристрій оперує кодами вузлів,
+        // тому правила зіставляються з вузлами через спільну метрику.
+        var thresholds = await context.MeasurementNodes
+            .AsNoTracking()
+            .Where(n => n.DeviceId == deviceId)
+            .Join(
+                context.ThresholdRules.Where(r => r.DeviceTypeId == device.DeviceTypeId && r.IsEnabled),
+                node => node.MetricId,
+                rule => rule.MetricId,
+                (node, rule) => new NodeThresholdDto(
+                    node.Code,
+                    node.Metric.Code,
+                    rule.WarningValue,
+                    rule.CriticalValue,
+                    rule.DurationSec,
+                    rule.Hysteresis))
+            .OrderBy(t => t.NodeCode)
+            .ToListAsync(cancellationToken);
+
+        return new DeviceConfigurationDto(device.TelemetryIntervalSec, thresholds);
+    }
+
     private async Task<Device> FindDeviceAsync(int deviceId, CancellationToken cancellationToken)
     {
         return await context.Devices.FirstOrDefaultAsync(d => d.Id == deviceId, cancellationToken)

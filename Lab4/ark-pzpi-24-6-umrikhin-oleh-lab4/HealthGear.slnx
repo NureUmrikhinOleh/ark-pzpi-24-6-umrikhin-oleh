@@ -1,5 +1,5 @@
-<Solution>
-  <Folder Name="/Lab2/">
+﻿<Solution>
+  <Folder Name="/Lab4/">
     <Project Path="Application/HealthGear.Application.csproj" />
     <Project Path="Domain/HealthGear.Domain.csproj" />
     <Project Path="HealthGear/HealthGear.csproj" />

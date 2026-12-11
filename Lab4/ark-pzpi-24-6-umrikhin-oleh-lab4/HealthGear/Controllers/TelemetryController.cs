@@ -46,4 +46,18 @@ public class TelemetryController(ITelemetryService telemetryService) : Controlle
         await telemetryService.RegisterHeartbeatAsync(User.GetDeviceId(), cancellationToken);
         return NoContent();
     }
+
+    /// <summary>
+    /// Налаштування для пристрою: інтервал телеметрії та порогові правила для його вузлів.
+    /// Пристрій періодично завантажує їх, щоб локальна оцінка режиму збігалася із серверною.
+    /// </summary>
+    /// <response code="200">Налаштування пристрою.</response>
+    /// <response code="401">Відсутній або недійсний ключ доступу.</response>
+    [HttpGet("config")]
+    [ProducesResponseType<DeviceConfigurationDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<DeviceConfigurationDto>> GetConfiguration(CancellationToken cancellationToken)
+    {
+        return await telemetryService.GetConfigurationAsync(User.GetDeviceId(), cancellationToken);
+    }
 }

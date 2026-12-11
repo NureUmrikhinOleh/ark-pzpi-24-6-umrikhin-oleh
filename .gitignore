@@ -482,3 +482,6 @@ $RECYCLE.BIN/
 *.swp
 
 .vscode/
+
+# PlatformIO build output
+.pio/

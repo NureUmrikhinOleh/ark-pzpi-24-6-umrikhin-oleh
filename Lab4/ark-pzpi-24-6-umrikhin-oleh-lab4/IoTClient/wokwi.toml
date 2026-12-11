@@ -1,0 +1,5 @@
+[wokwi]
+version = 1
+# Збірка wokwi (без BLE). Об'єднаний образ містить завантажувач і таблицю розділів huge_app.csv.
+firmware = '.pio/build/wokwi/firmware-merged.bin'
+elf = '.pio/build/wokwi/firmware.elf'
