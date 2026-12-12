@@ -1,0 +1,835 @@
+﻿Харківський національний університет радіоелектроніки
+Факультет комп’ютерних наук
+Кафедра програмної інженерії
+
+
+
+
+
+ЗВІТ
+до лабораторної роботи №4
+з дисципліни «Аналіз та рефакторинґ коду»
+на тему: «Розробка ІоТ клієнта (бізнес-логіки та функцій налаштування)»
+
+
+
+
+Виконав
+ст. гр. ПЗПІ-24-6
+Умріхін Олег Володимирович
+
+Перевірив
+асистент кафедри ПІ
+Дашенков Дмитро Сергійович
+
+
+
+
+
+
+Харків 2026
+
+1 ІСТОРІЯ ЗМІН
+     Таблиця 1.1 — Історія змін
+№ДатаВерсія звітуОпис змін та виправлень111.12.20260.1Створено першу версію звіту
+
+
+2 ЗАВДАННЯ
+     Метою роботи є розробити програмне забезпечення IoT-клієнта (бізнес-логіку та функції налаштування) для програмної системи моніторингу стану електронних пристроїв.
+     Завдання лабораторної роботи:
+– Розробити будову програмного забезпечення IoT-клієнта.
+– Створити UML-діаграму прецедентів IoT-клієнта.
+– Розробити бізнес-логіку IoT-клієнта з математичною обробкою даних вимірювань.
+– Розробити функції налаштування IoT-клієнта.
+– Створити UML-діаграму діяльності IoT-клієнта.
+– Створити програмну реалізацію IoT-клієнта та перевірити його взаємодію з серверною частиною.
+– Завантажити програмний код у GitHub-репозиторій (гілка main).
+
+
+3 ОПИС ВИКОНАНОЇ РОБОТИ
+     3.1 Будова IoT-клієнта
+     IoT-клієнт — це мікропрограма для мікроконтролера ESP32, яку вбудовують у контрольований електронний пристрій. Вона опитує датчики, обробляє вимірювання, оцінює робочий режим і передає дані серверній частині з лабораторних робіт №2 і №3. Мікропрограму написано мовою C++ (фреймворк Arduino, середовище PlatformIO) і перевірено в симуляторі Wokwi. Вузли вимірювання наведено в таблиці 3.1, їхні коди збігаються з вузлами пристрою на сервері.
+     
+     Таблиця 3.1 — Вузли вимірювання IoT-клієнта
+ВузолВеличинаПінДатчик (симулятор / реальний пристрій)T1температура, °CGPIO34NTC-термісторV1напруга живлення, ВGPIO35потенціометр / дільник напруги 1:5I1струм, АGPIO32потенціометр / датчик струму 0,5 В/АF1оберти вентилятора, об/хвGPIO33потенціометр / тахометр вентилятора     
+     Програмне забезпечення поділено на модулі з однією відповідальністю (таблиця 3.2). Функції IoT-клієнта наведено на UML-діаграмі прецедентів (рисунок А.1 додатка А).
+     
+     Таблиця 3.2 — Модулі IoT-клієнта
+МодульПризначенняSensorReaderопитування АЦПSignalProcessorперерахунок у фізичні одиниці, фільтрація, оцінка режимуTelemetryBufferбуфер відліків на час відсутності зв'язку, порядкові номери seqTimeServiceсинхронізація часу з NTP, мітки UTCServerClientWi-Fi та обмін із сервером за HTTP(S)ConfigManagerфункції налаштуванняBleServiceлокальний доступ через Bluetooth Low Energymain.cppголовний цикл     3.2 Математична обробка даних
+     Кожні 5 с значення АЦП кожного каналу adc (від 0 до 4095, середнє з 8 вибірок) перераховується у фізичні одиниці (лістинг Б.1). Температура обчислюється за рівнянням термістора з коефіцієнтом B, де r — відношення опорів термістора й опорного резистора:
+r=adc/(4095-adc),    1/T=1/298,15+ln⁡r/B,   t=T-273,15(3.1)     Напруга, струм та оберти обчислюються лінійно з урахуванням коефіцієнта дільника k, напруги нуля U_0 і чутливості S датчика струму та максимальних обертів n_max:
+U=(3,3·adc)/4095·k,   I=((3,3·adc)/4095-U_0)/S,   n=adc/4095·n_max(3.2)     Значення adc=0 або adc=4095 означає обрив чи замикання датчика, тому такий відлік вважається недостовірним і на сервер не передається.
+     Для відкидання завад кожен канал проходить фільтр Гемпеля з вікном із 5 останніх значень x_i. Для вікна обчислюються медіана m та оцінка середнього квадратичного відхилення σ:
+m=med⁡(x_i ),   σ=1,4826·med⁡(|x_i-m|)(3.3)     Значення, що відхиляється від медіани більше ніж на 3σ, замінюється медіаною, після чого обчислюється середнє вікна y:
+x ̃_i={■(m,  якщо  |x_i-m|>3σ@x_i,  інакше)┤,   y=1/5 ∑_(i=1)^5▒x ̃_i (3.4)     Так одиночний стрибок відкидається, а стійка зміна величини проходить на третьому відліку. Відфільтроване значення порівнюється з порогами W (попередження) і C (критичний) за тим самим правилом, що й на сервері; для правила з верхньою межею:
+режим={■(Critical,  якщо  y≥C@Warning,  якщо  W≤y<C@Normal,  якщо  y<W)┤(3.5)     Режим пристрою дорівнює найгіршому режиму серед каналів.
+     3.3 Передавання даних на сервер
+     Відліки з порядковим номером seq накопичуються в кільцевому буфері на 2048 записів (близько 42 хв без зв'язку, лістинг Б.2). Номер seq зберігається в NVS блоками по 100, тому не повторюється після перезапуску. Мітка часу UTC обчислюється під час надсилання за віком відліку (лістинг Б.3), тож відліки, зняті до синхронізації годинника, мають правильний час:
+t_вим=t_UTC-(τ_зараз-τ_вим )(3.6)     де t_UTC — поточний час, синхронізований з NTP-сервером, τ — показання лічильника millis().
+     Пакет до 100 відліків надсилається запитом POST /api/telemetry із ключем пристрою в заголовку X-Api-Key (лістинги Б.4, Б.5). Після відповіді 202 або 400 пакет видаляється з буфера; при помилці мережі, 401 чи 5xx він залишається, а пауза перед повтором подвоюється:
+d_1=5 с,   d_(k+1)=min⁡(2d_k,300 с)(3.7)     Під час простою пристрій надсилає сигнал присутності POST /api/telemetry/heartbeat.
+     3.4 Функції налаштування
+     Модуль ConfigManager описує кожне з 21 налаштування рядком таблиці: ім'я, тип, допустимий діапазон, ознаки секрету й перезапуску (лістинг Б.6). Налаштування охоплюють мережу та сервер (Wi-Fi, адреса, ключ API), інтервали роботи, калібрування датчиків і пороги режимів. Вони зберігаються в енергонезалежній пам'яті NVS і змінюються командами Serial-консолі без перепрошивки (таблиця 3.3). Значення перевіряється на діапазон і діє одразу, а секрети у виводі маскуються.
+     
+     Таблиця 3.3 — Команди Serial-консолі
+КомандаДіяshowпоточні налаштуванняset <ім'я> <значення>змінити налаштування й зберегти в NVSresetповернути типові налаштуванняcert set, cert clearзадати або видалити сертифікат CA для HTTPSstatusстан Wi-Fi, часу, буфера та BLEsyncзавантажити налаштування із сервераrestartперезапустити пристрій     
+     Порогові правила задаються на сервері, тому в серверну частину додано маршрут GET /api/telemetry/config (лістинг Б.7). Пристрій раз на 10 хв завантажує пороги для своїх вузлів та інтервал телеметрії й зберігає змінені значення в NVS.
+     Модуль BleService надає інженеру біля пристрою знімок стану у форматі JSON через Bluetooth Low Energy; читання дозволено лише після сполучення за PIN-кодом. Послідовність роботи IoT-клієнта наведено на UML-діаграмі діяльності (рисунок А.2 додатка А).
+     3.5 Перевірка роботи IoT-клієнта
+     Роботу IoT-клієнта перевірено в симуляторі Wokwi: температуру задано повзунком NTC-термістора, інші величини — потенціометрами.
+     
+     Опитування датчиків і оцінка режиму
+     Пристрій кожні 5 с виводить значення вузлів і режим. Після підвищення температури до 75 °C режим змінився на Warning, а після зменшення обертів вентилятора нижче 500 об/хв — на Critical із зазначенням каналу (рисунок 3.1).
+
+ Рисунок 3.1 — Опитування датчиків і оцінка режиму
+     Зміна налаштувань
+     Командою set tempCrit 78 критичний поріг змінено без перезапуску, і при 80 °C режим став Critical. Некоректне значення set sampleMs 100 відхилено, а після restart команда show показала збережений поріг (рисунок 3.2).
+     
+     
+Рисунок 3.2 — Зміна налаштувань через Serial-консоль
+
+     Робота без зв'язку із сервером
+     Поки сервер був недоступний, відліки накопичувалися в буфері, а спроби надсилання повторювалися з паузою 10, 20, 40 і 80 с (рисунок 3.3).
+Рисунок 3.3 — Буферизація відліків і повтор надсилання
+
+
+4 ВИСНОВКИ
+     В ході лабораторної роботи розроблено IoT-клієнт програмної системи для моніторингу стану електронних пристроїв на мікроконтролері ESP32, описано його будову, створено UML-діаграму прецедентів та UML-діаграму діяльності.
+     Реалізовано бізнес-логіку з математичною обробкою даних: перерахунок вимірювань у фізичні одиниці, фільтр Гемпеля, оцінку робочого режиму за пороговими правилами, буферизацію відліків і повтор надсилання з наростаючою паузою.
+     Реалізовано функції налаштування через Serial-консоль зі збереженням у NVS, керування сертифікатом сервера, синхронізацію порогів із серверною частиною та локальний доступ через BLE. Перевірка в симуляторі Wokwi підтвердила коректну роботу IoT-клієнта.
+
+
+ДОДАТОК А
+Графічні матеріали
+
+
+Рисунок А.1 — UML діаграма прецедентів ІоТ клієнта
+
+
+Рисунок А.2 — UML діаграма діяльності ІоТ клієнта
+
+
+ДОДАТОК Б
+Програмний код
+
+Лістинг Б.1 — Математична обробка даних вимірювань (SignalProcessor.cpp)
+   1  #include "SignalProcessor.h"
+   2  
+   3  #include <math.h>
+   4  
+   5  namespace
+   6  {
+   7      constexpr float AdcMax = 4095.0f;
+   8      constexpr float AdcReferenceV = 3.3f;
+   9      constexpr float KelvinOffset = 273.15f;
+  10      constexpr float NtcReferenceK = 298.15f; // 25 °C, за якої опір NTC дорівнює номінальному
+  11  
+  12      // Коефіцієнт переходу від медіанного абсолютного відхилення до σ нормального розподілу.
+  13      constexpr float MadToSigma = 1.4826f;
+  14      // Відхилення більше ніж на 3σ від медіани вважається викидом.
+  15      constexpr float OutlierSigmas = 3.0f;
+  16  
+  17      float adcToVolts(uint16_t adc)
+  18      {
+  19          return adc / AdcMax * AdcReferenceV;
+  20      }
+  21  
+  22      // Медіана перших count елементів; масив values упорядковується.
+  23      float median(float* values, uint8_t count)
+  24      {
+  25          // Сортування вставками: у вікні лише кілька елементів.
+  26          for (uint8_t i = 1; i < count; ++i)
+  27          {
+  28              const float key = values[i];
+  29              int8_t j = i - 1;
+  30              while (j >= 0 && values[j] > key)
+  31              {
+  32                  values[j + 1] = values[j];
+  33                  --j;
+  34              }
+  35              values[j + 1] = key;
+  36          }
+  37  
+  38          return count % 2 == 1
+  39              ? values[count / 2]
+  40              : (values[count / 2 - 1] + values[count / 2]) / 2.0f;
+  41      }
+  42  
+  43      bool isUpperBound(const LocalThreshold& threshold)
+  44      {
+  45          return threshold.critical >= threshold.warning;
+  46      }
+  47  
+  48      bool isBeyond(float value, float limit, const LocalThreshold& threshold)
+  49      {
+  50          return isUpperBound(threshold) ? value >= limit : value <= limit;
+  51      }
+  52  
+  53      OperatingMode moreSevere(OperatingMode a, OperatingMode b)
+  54      {
+  55          return static_cast<int>(a) >= static_cast<int>(b) ? a : b;
+  56      }
+  57  }
+  58  
+  59  const char* toString(OperatingMode mode)
+  60  {
+  61      switch (mode)
+  62      {
+  63      case OperatingMode::Critical:
+  64          return "Critical";
+  65      case OperatingMode::Warning:
+  66          return "Warning";
+  67      default:
+  68          return "Normal";
+  69      }
+  70  }
+  71  
+  72  float ChannelFilter::apply(float value)
+  73  {
+  74      // Недостовірний відлік не потрапляє у вікно, щоб не спотворити наступні значення.
+  75      if (isnan(value))
+  76      {
+  77          return NAN;
+  78      }
+  79  
+  80      _window[_next] = value;
+  81      _next = (_next + 1) % WindowSize;
+  82      if (_count < WindowSize)
+  83      {
+  84          ++_count;
+  85      }
+  86  
+  87      float sorted[WindowSize];
+  88      memcpy(sorted, _window, sizeof(float) * _count);
+  89      const float windowMedian = median(sorted, _count);
+  90  
+  91      float deviations[WindowSize];
+  92      for (uint8_t i = 0; i < _count; ++i)
+  93      {
+  94          deviations[i] = fabsf(_window[i] - windowMedian);
+  95      }
+  96      const float sigma = MadToSigma * median(deviations, _count);
+  97  
+  98      float sum = 0.0f;
+  99      for (uint8_t i = 0; i < _count; ++i)
+ 100      {
+ 101          const bool isOutlier = fabsf(_window[i] - windowMedian) > OutlierSigmas * sigma;
+ 102          sum += isOutlier ? windowMedian : _window[i];
+ 103      }
+ 104  
+ 105      return sum / _count;
+ 106  }
+ 107  
+ 108  SignalProcessor::SignalProcessor(const DeviceConfig& config)
+ 109      : _config(config)
+ 110  {
+ 111  }
+ 112  
+ 113  ProcessedSample SignalProcessor::convert(const RawSample& raw) const
+ 114  {
+ 115      return ProcessedSample{
+ 116          temperatureFromAdc(raw.temperatureAdc),
+ 117          voltageFromAdc(raw.voltageAdc),
+ 118          currentFromAdc(raw.currentAdc),
+ 119          fanRpmFromAdc(raw.fanAdc)};
+ 120  }
+ 121  
+ 122  ProcessedSample SignalProcessor::smooth(const ProcessedSample& sample)
+ 123  {
+ 124      return ProcessedSample{
+ 125          _temperatureFilter.apply(sample.temperatureC),
+ 126          _voltageFilter.apply(sample.voltageV),
+ 127          _currentFilter.apply(sample.currentA),
+ 128          _fanFilter.apply(sample.fanRpm)};
+ 129  }
+ 130  
+ 131  OperatingMode SignalProcessor::classify(const ProcessedSample& sample) const
+ 132  {
+ 133      OperatingMode mode = OperatingMode::Normal;
+ 134      mode = moreSevere(mode, classifyValue(sample.temperatureC, _config.temperatureC));
+ 135      mode = moreSevere(mode, classifyValue(sample.voltageV, _config.voltageV));
+ 136      mode = moreSevere(mode, classifyValue(sample.fanRpm, _config.fanRpm));
+ 137      return mode;
+ 138  }
+ 139  
+ 140  String SignalProcessor::describeDeviations(const ProcessedSample& sample) const
+ 141  {
+ 142      struct Channel
+ 143      {
+ 144          const char* code;
+ 145          float value;
+ 146          const LocalThreshold& threshold;
+ 147      };
+ 148  
+ 149      const Channel channels[] = {
+ 150          {"T1", sample.temperatureC, _config.temperatureC},
+ 151          {"V1", sample.voltageV, _config.voltageV},
+ 152          {"F1", sample.fanRpm, _config.fanRpm}};
+ 153  
+ 154      String description;
+ 155      for (const Channel& channel : channels)
+ 156      {
+ 157          const OperatingMode mode = classifyValue(channel.value, channel.threshold);
+ 158          if (mode == OperatingMode::Normal)
+ 159          {
+ 160              continue;
+ 161          }
+ 162  
+ 163          if (!description.isEmpty())
+ 164          {
+ 165              description += ", ";
+ 166          }
+ 167          description += channel.code;
+ 168          description += ' ';
+ 169          description += toString(mode);
+ 170      }
+ 171  
+ 172      return description;
+ 173  }
+ 174  
+ 175  OperatingMode SignalProcessor::classifyValue(float value, const LocalThreshold& threshold)
+ 176  {
+ 177      if (isnan(value))
+ 178      {
+ 179          return OperatingMode::Normal;
+ 180      }
+ 181  
+ 182      if (isBeyond(value, threshold.critical, threshold))
+ 183      {
+ 184          return OperatingMode::Critical;
+ 185      }
+ 186  
+ 187      return isBeyond(value, threshold.warning, threshold) ? OperatingMode::Warning : OperatingMode::Normal;
+ 188  }
+ 189  
+ 190  // Термістор увімкнено в дільник напруги з резистором, що дорівнює номінальному опору NTC,
+ 191  // тому відношення опорів R/R0 = adc / (AdcMax - adc).
+ 192  // Температура обчислюється за рівнянням з коефіцієнтом B (спрощене рівняння Стейнгарта–Гарта):
+ 193  // 1/T = 1/T0 + ln(R/R0) / B.
+ 194  float SignalProcessor::temperatureFromAdc(uint16_t adc) const
+ 195  {
+ 196      // Крайні значення АЦП означають обрив або замикання датчика.
+ 197      if (adc == 0 || adc >= AdcMax)
+ 198      {
+ 199          return NAN;
+ 200      }
+ 201  
+ 202      const float resistanceRatio = adc / (AdcMax - adc);
+ 203      const float inverseKelvin = 1.0f / NtcReferenceK + logf(resistanceRatio) / _config.ntcBeta;
+ 204      return 1.0f / inverseKelvin - KelvinOffset;
+ 205  }
+ 206  
+ 207  float SignalProcessor::voltageFromAdc(uint16_t adc) const
+ 208  {
+ 209      return adcToVolts(adc) * _config.voltageDividerRatio;
+ 210  }
+ 211  
+ 212  float SignalProcessor::currentFromAdc(uint16_t adc) const
+ 213  {
+ 214      const float current = (adcToVolts(adc) - _config.currentZeroOffsetV) / _config.currentSensitivityVPerA;
+ 215      return current < 0.0f ? 0.0f : current;
+ 216  }
+ 217  
+ 218  float SignalProcessor::fanRpmFromAdc(uint16_t adc) const
+ 219  {
+ 220      return adc / AdcMax * _config.fanMaxRpm;
+ 221  }
+
+Лістинг Б.2 — Буфер відліків і порядкові номери (TelemetryBuffer.cpp)
+  1  #include "TelemetryBuffer.h"
+  2  
+  3  #include <Preferences.h>
+  4  
+  5  namespace
+  6  {
+  7      constexpr const char* NvsNamespace = "telemetry";
+  8      constexpr const char* NvsSeqKey = "seqReserved";
+  9  }
+ 10  
+ 11  void TelemetryBuffer::push(const Reading& reading)
+ 12  {
+ 13      if (_count == Capacity)
+ 14      {
+ 15          // Буфер заповнений: витісняємо найстаріший відлік.
+ 16          _head = (_head + 1) % Capacity;
+ 17          --_count;
+ 18          ++_dropped;
+ 19      }
+ 20  
+ 21      _items[(_head + _count) % Capacity] = reading;
+ 22      ++_count;
+ 23  }
+ 24  
+ 25  size_t TelemetryBuffer::peek(Reading* destination, size_t maxCount) const
+ 26  {
+ 27      const size_t count = min(maxCount, _count);
+ 28      for (size_t i = 0; i < count; ++i)
+ 29      {
+ 30          destination[i] = _items[(_head + i) % Capacity];
+ 31      }
+ 32  
+ 33      return count;
+ 34  }
+ 35  
+ 36  void TelemetryBuffer::drop(size_t count)
+ 37  {
+ 38      count = min(count, _count);
+ 39      _head = (_head + count) % Capacity;
+ 40      _count -= count;
+ 41  }
+ 42  
+ 43  size_t TelemetryBuffer::size() const
+ 44  {
+ 45      return _count;
+ 46  }
+ 47  
+ 48  bool TelemetryBuffer::isEmpty() const
+ 49  {
+ 50      return _count == 0;
+ 51  }
+ 52  
+ 53  uint32_t TelemetryBuffer::droppedCount() const
+ 54  {
+ 55      return _dropped;
+ 56  }
+ 57  
+ 58  void SequenceCounter::begin()
+ 59  {
+ 60      Preferences preferences;
+ 61      preferences.begin(NvsNamespace, true);
+ 62      _next = preferences.getUInt(NvsSeqKey, 0);
+ 63      preferences.end();
+ 64  
+ 65      reserveBlock();
+ 66  }
+ 67  
+ 68  uint32_t SequenceCounter::next()
+ 69  {
+ 70      if (_next >= _reservedUntil)
+ 71      {
+ 72          reserveBlock();
+ 73      }
+ 74  
+ 75      return _next++;
+ 76  }
+ 77  
+ 78  void SequenceCounter::reserveBlock()
+ 79  {
+ 80      _reservedUntil = _next + ReserveBlock;
+ 81  
+ 82      Preferences preferences;
+ 83      preferences.begin(NvsNamespace, false);
+ 84      preferences.putUInt(NvsSeqKey, _reservedUntil);
+ 85      preferences.end();
+ 86  }
+
+Лістинг Б.3 — Обчислення мітки часу UTC (фрагмент TimeService.cpp)
+ 18  bool TimeService::formatUtc(uint32_t takenAtMs, char* destination, size_t size) const
+ 19  {
+ 20      if (!isSynchronized() || size < TimestampLength)
+ 21      {
+ 22          return false;
+ 23      }
+ 24  
+ 25      timeval now;
+ 26      gettimeofday(&now, nullptr);
+ 27      const int64_t nowEpochMs = static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_usec / 1000;
+ 28  
+ 29      const uint32_t ageMs = millis() - takenAtMs;
+ 30      const int64_t takenEpochMs = nowEpochMs - ageMs;
+ 31  
+ 32      const time_t seconds = static_cast<time_t>(takenEpochMs / 1000);
+ 33      const int milliseconds = static_cast<int>(takenEpochMs % 1000);
+ 34  
+ 35      tm utc;
+ 36      gmtime_r(&seconds, &utc);
+ 37  
+ 38      const size_t length = strftime(destination, size, "%Y-%m-%dT%H:%M:%S", &utc);
+ 39      snprintf(destination + length, size - length, ".%03dZ", milliseconds);
+ 40      return true;
+ 41  }
+
+Лістинг Б.4 — Обмін із серверною частиною (фрагмент ServerClient.cpp)
+  70  SendStatus ServerClient::sendTelemetry(const Reading* readings, size_t count)
+  71  {
+  72      if (!isConnected() || !_timeService.isSynchronized())
+  73      {
+  74          return SendStatus::NotReady;
+  75      }
+  76  
+  77      String response;
+  78      const int code = send("POST", TelemetryPath, buildTelemetryBody(readings, count), response);
+  79      const SendStatus status = statusFromHttpCode(code, 202);
+  80  
+  81      if (status == SendStatus::Accepted)
+  82      {
+  83          // Сервер відхиляє некоректні відліки поодинці й повідомляє їх кількість.
+  84          JsonDocument result;
+  85          if (deserializeJson(result, response) == DeserializationError::Ok)
+  86          {
+  87              Serial.printf("[Telemetry] Accepted %d, rejected %d\r\n",
+  88                            result["acceptedCount"].as<int>(), result["rejectedCount"].as<int>());
+  89          }
+  90      }
+  91      else
+  92      {
+  93          Serial.printf("[Telemetry] HTTP %d (%s) %s\r\n", code, toString(status), response.c_str());
+  94      }
+  95  
+  96      return status;
+  97  }
+      ...
+ 113  SendStatus ServerClient::fetchConfiguration(RemoteConfiguration& configuration)
+ 114  {
+ 115      if (!isConnected())
+ 116      {
+ 117          return SendStatus::NotReady;
+ 118      }
+ 119  
+ 120      String response;
+ 121      const int code = send("GET", ConfigurationPath, String(), response);
+ 122      const SendStatus status = statusFromHttpCode(code, 200);
+ 123      if (status != SendStatus::Accepted)
+ 124      {
+ 125          Serial.printf("[Config] Sync HTTP %d (%s)\r\n", code, toString(status));
+ 126          return status;
+ 127      }
+ 128  
+ 129      // {"telemetryIntervalSec":60,"thresholds":[{"nodeCode":"T1","warningValue":70,"criticalValue":85,...}]}
+ 130      JsonDocument document;
+ 131      if (deserializeJson(document, response) != DeserializationError::Ok)
+ 132      {
+ 133          Serial.println("[Config] Sync failed: invalid server response");
+ 134          return SendStatus::Failed;
+ 135      }
+ 136  
+ 137      configuration = RemoteConfiguration();
+ 138      configuration.telemetryIntervalSec = document["telemetryIntervalSec"] | 0u;
+ 139  
+ 140      for (JsonObject item : document["thresholds"].as<JsonArray>())
+ 141      {
+ 142          if (configuration.thresholdCount == RemoteConfiguration::MaxThresholds)
+ 143          {
+ 144              break;
+ 145          }
+ 146  
+ 147          RemoteThreshold& threshold = configuration.thresholds[configuration.thresholdCount++];
+ 148          threshold.nodeCode = item["nodeCode"] | "";
+ 149          threshold.warning = item["warningValue"] | NAN;
+ 150          threshold.critical = item["criticalValue"] | NAN;
+ 151      }
+ 152  
+ 153      return status;
+ 154  }
+ 155  
+ 156  // Формує тіло запиту {"readings":[{"nodeCode":"T1","seq":1,"measuredAt":"...","value":45.12}]}.
+ 157  String ServerClient::buildTelemetryBody(const Reading* readings, size_t count) const
+ 158  {
+ 159      JsonDocument document;
+ 160      JsonArray items = document["readings"].to<JsonArray>();
+ 161  
+ 162      char timestamp[TimeService::TimestampLength];
+ 163      for (size_t i = 0; i < count; ++i)
+ 164      {
+ 165          const Reading& reading = readings[i];
+ 166          _timeService.formatUtc(reading.takenAtMs, timestamp, sizeof(timestamp));
+ 167  
+ 168          JsonObject item = items.add<JsonObject>();
+ 169          item["nodeCode"] = reading.nodeCode;
+ 170          item["seq"] = reading.seq;
+ 171          item["measuredAt"] = timestamp;
+ 172          // Три знаки після коми достатні для всіх метрик і не додають шуму float.
+ 173          item["value"] = serialized(String(reading.value, 3));
+ 174      }
+ 175  
+ 176      String body;
+ 177      serializeJson(document, body);
+ 178      return body;
+ 179  }
+ 180  
+ 181  int ServerClient::send(const char* method, const char* path, const String& body, String& response) const
+ 182  {
+ 183      const String url = _config.serverUrl + path;
+ 184  
+ 185      // Клієнт TCP має існувати довше за HTTPClient, тому створюється першим.
+ 186      std::unique_ptr<WiFiClient> transport;
+ 187      if (url.startsWith("https://"))
+ 188      {
+ 189          auto secure = std::make_unique<WiFiClientSecure>();
+ 190          if (_config.rootCaPem.isEmpty())
+ 191          {
+ 192              // Без сертифіката CA сервер не перевіряється: допустимо лише для розробки.
+ 193              secure->setInsecure();
+ 194          }
+ 195          else
+ 196          {
+ 197              secure->setCACert(_config.rootCaPem.c_str());
+ 198          }
+ 199          transport = std::move(secure);
+ 200      }
+ 201      else
+ 202      {
+ 203          transport = std::make_unique<WiFiClient>();
+ 204      }
+ 205  
+ 206      HTTPClient http;
+ 207      if (!http.begin(*transport, url))
+ 208      {
+ 209          return HTTPC_ERROR_CONNECTION_REFUSED;
+ 210      }
+ 211  
+ 212      http.setTimeout(HttpTimeoutMs);
+ 213      http.addHeader("Content-Type", "application/json");
+ 214      http.addHeader("X-Api-Key", _config.apiKey);
+ 215  
+ 216      const int code = http.sendRequest(method, body);
+ 217      if (code > 0)
+ 218      {
+ 219          response = http.getString();
+ 220      }
+ 221  
+ 222      http.end();
+ 223      return code;
+ 224  }
+
+Лістинг Б.5 — Надсилання телеметрії та синхронізація налаштувань (фрагмент main.cpp)
+  70      void syncConfiguration(uint32_t now)
+  71      {
+  72          lastConfigSyncAttemptAt = now;
+  73  
+  74          RemoteConfiguration remote;
+  75          const SendStatus status = serverClient.fetchConfiguration(remote);
+  76          if (status != SendStatus::Accepted)
+  77          {
+  78              configSyncDelayMs = ConfigSyncRetryMs;
+  79              return;
+  80          }
+  81  
+  82          isConfigSynced = true;
+  83          lastServerContactAt = now;
+  84          configSyncDelayMs = config.configSyncIntervalMs;
+  85  
+  86          const size_t changed = configManager.applyRemote(remote);
+  87          Serial.printf("[Config] Synchronized with server: %u rule(s), %u setting(s) changed\r\n",
+  88                        static_cast<unsigned>(remote.thresholdCount), static_cast<unsigned>(changed));
+  89      }
+      ...
+ 207      void sendTelemetry(uint32_t now)
+ 208      {
+ 209          lastSendAttemptAt = now;
+ 210  
+ 211          const size_t count = telemetryBuffer.peek(batch, ServerClient::MaxBatchSize);
+ 212          const SendStatus status = serverClient.sendTelemetry(batch, count);
+ 213  
+ 214          switch (status)
+ 215          {
+ 216          case SendStatus::Accepted:
+ 217              telemetryBuffer.drop(count);
+ 218              lastServerContactAt = now;
+ 219              // Якщо в буфері залишилися відліки, наступний пакет надсилається одразу.
+ 220              sendDelayMs = telemetryBuffer.isEmpty() ? config.telemetryIntervalMs : 0;
+ 221              break;
+ 222  
+ 223          case SendStatus::Rejected:
+ 224              // Повторне надсилання некоректного пакета не допоможе й заблокує буфер.
+ 225              telemetryBuffer.drop(count);
+ 226              sendDelayMs = 0;
+ 227              break;
+ 228  
+ 229          case SendStatus::NotReady:
+ 230              sendDelayMs = FirstRetryDelayMs;
+ 231              break;
+ 232  
+ 233          default:
+ 234              sendDelayMs = sendDelayMs < FirstRetryDelayMs
+ 235                  ? FirstRetryDelayMs
+ 236                  : min(sendDelayMs * 2, MaxRetryDelayMs);
+ 237              Serial.printf("[Telemetry] Next attempt in %lu s\r\n", static_cast<unsigned long>(sendDelayMs / 1000));
+ 238              break;
+ 239          }
+ 240      }
+      ...
+ 293  void loop()
+ 294  {
+ 295      pollConsole();
+ 296  
+ 297      const uint32_t now = millis();
+ 298  
+ 299      reportConnectionChange();
+ 300  
+ 301      if (now - lastSampleAt >= config.sampleIntervalMs)
+ 302      {
+ 303          lastSampleAt = now;
+ 304          takeSample(now);
+ 305      }
+ 306  
+ 307      if (!telemetryBuffer.isEmpty() && now - lastSendAttemptAt >= sendDelayMs)
+ 308      {
+ 309          sendTelemetry(now);
+ 310      }
+ 311  
+ 312      if (serverClient.isConnected())
+ 313      {
+ 314          // Налаштування запитуються одразу після підключення, далі — кожні configSyncMs.
+ 315          if (!config.apiKey.isEmpty() && now - lastConfigSyncAttemptAt >= configSyncDelayMs)
+ 316          {
+ 317              syncConfiguration(now);
+ 318          }
+ 319  
+ 320          sendHeartbeatIfIdle(now);
+ 321      }
+ 322  }
+
+Лістинг Б.6 — Функції налаштування (фрагмент ConfigManager.cpp)
+  70  ConfigManager::ConfigManager()
+  71      : _settings{
+  72            // Ім'я                  Тип                       Поле                              Мін.     Макс.        Секрет Перезапуск
+  73            {"deviceSerial", SettingType::Text,        &_config.deviceSerial,               1,       30,          false, true},
+  74            {"blePasskey",   SettingType::UnsignedInt, &_config.blePasskey,                 100000,  999999,      true,  true},
+  75            {"wifiSsid",     SettingType::Text,        &_config.wifiSsid,                   1,       32,          false, true},
+  76            {"wifiPassword", SettingType::Text,        &_config.wifiPassword,               0,       64,          true,  true},
+  77            {"serverUrl",    SettingType::Text,        &_config.serverUrl,                  10,      200,         false, false},
+  78            {"apiKey",       SettingType::Text,        &_config.apiKey,                     1,       128,         true,  false},
+  79            {"sampleMs",     SettingType::UnsignedInt, &_config.sampleIntervalMs,           1000,    3600000,     false, false},
+  80            {"telemetryMs",  SettingType::UnsignedInt, &_config.telemetryIntervalMs,        5000,    3600000,     false, false},
+  81            {"heartbeatMs",  SettingType::UnsignedInt, &_config.heartbeatIntervalMs,        10000,   3600000,     false, false},
+  82            {"configSyncMs", SettingType::UnsignedInt, &_config.configSyncIntervalMs,       60000,   86400000,    false, false},
+  83            {"ntcBeta",      SettingType::Decimal,     &_config.ntcBeta,                    1000,    10000,       false, false},
+  84            {"voltDivider",  SettingType::Decimal,     &_config.voltageDividerRatio,        1,       100,         false, false},
+  85            {"currSens",     SettingType::Decimal,     &_config.currentSensitivityVPerA,    0.001f,  10,          false, false},
+  86            {"currZeroV",    SettingType::Decimal,     &_config.currentZeroOffsetV,         0,       3.3f,        false, false},
+  87            {"fanMaxRpm",    SettingType::Decimal,     &_config.fanMaxRpm,                  100,     50000,       false, false},
+  88            {"tempWarn",     SettingType::Decimal,     &_config.temperatureC.warning,       -50,     200,         false, false},
+  89            {"tempCrit",     SettingType::Decimal,     &_config.temperatureC.critical,      -50,     200,         false, false},
+  90            {"voltWarn",     SettingType::Decimal,     &_config.voltageV.warning,           0,       100,         false, false},
+  91            {"voltCrit",     SettingType::Decimal,     &_config.voltageV.critical,          0,       100,         false, false},
+  92            {"fanWarn",      SettingType::Decimal,     &_config.fanRpm.warning,             0,       50000,       false, false},
+  93            {"fanCrit",      SettingType::Decimal,     &_config.fanRpm.critical,            0,       50000,       false, false}}
+  94  {
+  95  }
+      ...
+ 199  size_t ConfigManager::applyRemote(const RemoteConfiguration& remote)
+ 200  {
+ 201      size_t changed = 0;
+ 202  
+ 203      if (remote.telemetryIntervalSec > 0 && applyRemoteNumber("telemetryMs", remote.telemetryIntervalSec * 1000.0f))
+ 204      {
+ 205          ++changed;
+ 206      }
+ 207  
+ 208      for (size_t i = 0; i < remote.thresholdCount; ++i)
+ 209      {
+ 210          const RemoteThreshold& threshold = remote.thresholds[i];
+ 211          for (const NodeThresholdSettings& node : NodeThresholds)
+ 212          {
+ 213              if (!threshold.nodeCode.equalsIgnoreCase(node.nodeCode))
+ 214              {
+ 215                  continue;
+ 216              }
+ 217  
+ 218              changed += applyRemoteNumber(node.warningSetting, threshold.warning) ? 1 : 0;
+ 219              changed += applyRemoteNumber(node.criticalSetting, threshold.critical) ? 1 : 0;
+ 220          }
+ 221      }
+ 222  
+ 223      return changed;
+ 224  }
+ 225  
+ 226  // Присвоює числове налаштування, якщо значення допустиме й відрізняється від поточного.
+ 227  // Незмінені значення не записуються, щоб не зношувати флеш-пам'ять NVS.
+ 228  bool ConfigManager::applyRemoteNumber(const char* name, float value)
+ 229  {
+ 230      const Setting* setting = find(name);
+ 231      if (setting == nullptr || setting->type == SettingType::Text
+ 232          || isnan(value) || value < setting->min || value > setting->max)
+ 233      {
+ 234          return false;
+ 235      }
+ 236  
+ 237      if (setting->type == SettingType::UnsignedInt)
+ 238      {
+ 239          uint32_t& target = *static_cast<uint32_t*>(setting->target);
+ 240          const uint32_t number = static_cast<uint32_t>(lroundf(value));
+ 241          if (target == number)
+ 242          {
+ 243              return false;
+ 244          }
+ 245          target = number;
+ 246      }
+ 247      else
+ 248      {
+ 249          float& target = *static_cast<float*>(setting->target);
+ 250          if (fabsf(target - value) < RemoteValueTolerance)
+ 251          {
+ 252              return false;
+ 253          }
+ 254          target = value;
+ 255      }
+ 256  
+ 257      save(*setting);
+ 258      Serial.print("[Config] From server:");
+ 259      printSetting(*setting);
+ 260      return true;
+ 261  }
+      ...
+ 314  void ConfigManager::set(const String& arguments)
+ 315  {
+ 316      // Значення — усе після першого пробілу: пароль Wi-Fi може містити пробіли.
+ 317      const int separator = arguments.indexOf(' ');
+ 318      const String name = separator < 0 ? arguments : arguments.substring(0, separator);
+ 319      const String value = separator < 0 ? String() : arguments.substring(separator + 1);
+ 320  
+ 321      const Setting* setting = find(name);
+ 322      if (setting == nullptr)
+ 323      {
+ 324          Serial.printf("[Config] Unknown setting '%s'. Use 'show' to list settings\r\n", name.c_str());
+ 325          return;
+ 326      }
+ 327  
+ 328      if (!parseAndAssign(*setting, value))
+ 329      {
+ 330          Serial.printf("[Config] Invalid value for %s: allowed range %.3f..%.3f%s\r\n",
+ 331                        setting->name, setting->min, setting->max,
+ 332                        setting->type == SettingType::Text ? " characters" : "");
+ 333          return;
+ 334      }
+ 335  
+ 336      save(*setting);
+ 337      printSetting(*setting);
+ 338  
+ 339      if (setting->requiresRestart)
+ 340      {
+ 341          Serial.println("[Config] Saved. Type 'restart' to apply");
+ 342      }
+ 343  }
+
+Лістинг Б.7 — Видача налаштувань пристрою на сервері (фрагмент TelemetryService.cs)
+  1      public async Task<DeviceConfigurationDto> GetConfigurationAsync(int deviceId, CancellationToken cancellationToken)
+  2      {
+  3          var device = await FindDeviceAsync(deviceId, cancellationToken);
+  4  
+  5          // Правило задається для типу пристрою й метрики, а пристрій оперує кодами вузлів,
+  6          // тому правила зіставляються з вузлами через спільну метрику.
+  7          var thresholds = await context.MeasurementNodes
+  8              .AsNoTracking()
+  9              .Where(n => n.DeviceId == deviceId)
+ 10              .Join(
+ 11                  context.ThresholdRules.Where(r => r.DeviceTypeId == device.DeviceTypeId && r.IsEnabled),
+ 12                  node => node.MetricId,
+ 13                  rule => rule.MetricId,
+ 14                  (node, rule) => new NodeThresholdDto(
+ 15                      node.Code,
+ 16                      node.Metric.Code,
+ 17                      rule.WarningValue,
+ 18                      rule.CriticalValue,
+ 19                      rule.DurationSec,
+ 20                      rule.Hysteresis))
+ 21              .OrderBy(t => t.NodeCode)
+ 22              .ToListAsync(cancellationToken);
+ 23  
+ 24          return new DeviceConfigurationDto(device.TelemetryIntervalSec, thresholds);
+ 25      }
+
+2
+
+

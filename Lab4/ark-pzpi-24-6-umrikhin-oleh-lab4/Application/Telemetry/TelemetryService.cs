@@ -98,14 +98,16 @@ public class TelemetryService(
                 context.ThresholdRules.Where(r => r.DeviceTypeId == device.DeviceTypeId && r.IsEnabled),
                 node => node.MetricId,
                 rule => rule.MetricId,
-                (node, rule) => new NodeThresholdDto(
-                    node.Code,
-                    node.Metric.Code,
-                    rule.WarningValue,
-                    rule.CriticalValue,
-                    rule.DurationSec,
-                    rule.Hysteresis))
-            .OrderBy(t => t.NodeCode)
+                (node, rule) => new { Node = node, Rule = rule })
+            // Сортування — до проєкції в DTO: властивості об'єкта, створеного конструктором, EF Core не перекладає в SQL.
+            .OrderBy(pair => pair.Node.Code)
+            .Select(pair => new NodeThresholdDto(
+                pair.Node.Code,
+                pair.Node.Metric.Code,
+                pair.Rule.WarningValue,
+                pair.Rule.CriticalValue,
+                pair.Rule.DurationSec,
+                pair.Rule.Hysteresis))
             .ToListAsync(cancellationToken);
 
         return new DeviceConfigurationDto(device.TelemetryIntervalSec, thresholds);

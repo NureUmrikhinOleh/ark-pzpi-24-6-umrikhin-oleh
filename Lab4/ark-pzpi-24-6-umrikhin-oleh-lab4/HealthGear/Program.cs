@@ -45,9 +45,11 @@ builder.Services.AddHostedService<ConnectivityMonitor>();
 
 var app = builder.Build();
 
+await app.MigrateDatabaseAsync();
+
 app.UseExceptionHandler();
 
-if (app.Environment.IsDevelopment())
+if (app.IsSwaggerEnabled())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
@@ -62,4 +64,4 @@ app.UseAuthorization();
 
 app.MapControllers();
 
-app.Run();
+await app.RunAsync();

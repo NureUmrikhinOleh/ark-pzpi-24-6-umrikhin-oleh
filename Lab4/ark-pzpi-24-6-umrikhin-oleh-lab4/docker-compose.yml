@@ -1,0 +1,46 @@
+# Розгортання програмної системи HealthGear: база даних MS SQL Server і серверна частина.
+# Запуск: скопіювати .env.example у .env, задати значення і виконати docker compose up -d --build.
+# IoT-клієнт (ESP32 / Wokwi) звертається до серверної частини за адресою http://<хост>:8080.
+
+name: healthgear
+
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
+      MSSQL_PID: Developer
+    ports:
+      - "14333:1433"
+    volumes:
+      # Дані БД і стандартний каталог резервних копій (/var/opt/mssql/data) зберігаються між перезапусками.
+      - mssql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -b -Q \"SELECT 1\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: "Server=db,1433;Database=HealthGear;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;MultipleActiveResultSets=False"
+      Database__MigrateOnStartup: "true"
+      Swagger__Enabled: "true"
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
+      Gemini__ApiKey: ${GEMINI_API_KEY:-}
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+volumes:
+  mssql-data:
